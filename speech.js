@@ -12,6 +12,26 @@ const sophiaSpeech = (() => {
         return /^zh-(hk|mo)(-|$)/.test(locale) ? "yue" : locale.split("-")[0];
     };
     const available = () => engine ? engine.getVoices() : [];
+    const effects = new Set("Albert BadNews Bahh Bells Boing Bubbles Cellos Deranged Fred GoodNews Hysterical Junior Kathy Organ Princess Ralph Trinoids Whisper Zarvox".split(" "));
+    const uri = v => v.voiceURI || v.id || "";
+    const localeOf = v => normalize(v.lang || v.code);
+    const variant = v => {
+        const match = /^com\.apple\.voice\.(premium|enhanced|compact|super-compact)\.([^.]+)\.(.+)$/i.exec(uri(v));
+        return match && {rank:{"super-compact":1,compact:2,enhanced:3,premium:4}[match[1].toLowerCase()],key:normalize(match[2])+"|"+match[3].toLowerCase()};
+    };
+    const rank = v => variant(v)?.rank || 0;
+    const effect = v => uri(v).startsWith("com.apple.speech.synthesis.voice.") && effects.has(uri(v).split(".").at(-1));
+    function catalog(list,preferences={}) {
+        const groups = new Map();
+        for (const v of list) {
+            if (effect(v)) continue;
+            const key = variant(v)?.key || localeOf(v)+"|"+uri(v);
+            const previous = groups.get(key);
+            const selected = preferences[v.code || v.lang];
+            if (!previous || uri(v)===selected || (uri(previous)!==selected && rank(v)>rank(previous))) groups.set(key,v);
+        }
+        return [...groups.values()];
+    }
     const voices = () => available().map(v => ({id:v.voiceURI,code:v.lang.replaceAll("_","-"),name:v.name,label:v.name}));
     function listVoices() {
         if (!engine || available().length) return Promise.resolve(voices());
@@ -47,8 +67,13 @@ const sophiaSpeech = (() => {
         const locale = normalize(code);
         const same = available().filter(v => language(v.lang) === language(code));
         const exact = same.filter(v => normalize(v.lang) === locale);
-        return same.find(v => v.voiceURI === voice) || exact.find(v => v.default) ||
-            exact[0] || same.find(v => v.default) || same[0];
+        const saved = same.find(v => v.voiceURI === voice);
+        if (saved) return saved;
+        const oldGroup = variant({id:voice})?.key;
+        const ranked = list => catalog(list).sort((a,b)=>rank(b)-rank(a)||Number(b.default)-Number(a.default));
+        const eligible = ranked(same);
+        return (oldGroup && eligible.find(v=>variant(v)?.key===oldGroup)) ||
+            ranked(exact)[0] || eligible[0] || exact[0] || same[0];
     }
     function play({code,text,voice,slow,token}) {
         if (!engine || typeof SpeechSynthesisUtterance !== "function")
@@ -131,7 +156,7 @@ const sophiaSpeech = (() => {
             else listVoices().then(()=>{if(active===run)waitIdle();},finish);
         });
     }
-    return {voices,listVoices,play,stop};
+    return {voices,listVoices,play,stop,catalog};
 })();
 window.addEventListener("pagehide",()=>sophiaSpeech.stop());
 document.addEventListener("visibilitychange",()=>{if(document.hidden)sophiaSpeech.stop();});

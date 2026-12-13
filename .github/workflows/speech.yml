@@ -1,7 +1,7 @@
-name: Sophia 0.3.2 speech verification
+name: Sophia 0.3.3 speech verification
 on:
   push:
-    branches: ['verify/speech-032']
+    branches: ['verify/speech-033']
 permissions:
   contents: read
 jobs:
@@ -104,6 +104,24 @@ jobs:
                 check(more.querySelectorAll('div.sheet-row').length===4,'all remaining voices accessible');
                 closeSheet();
                 state.voicePrefs['en-US']='test-en-GB';
+                const voice=(tier,code,name)=>({id:'com.apple.voice.'+tier+'.'+code+'.'+name,code,name});
+                const compact=voice('compact','es-MX','Paulina'), tiny=voice('super-compact','es-MX','Paulina'), enhanced=voice('enhanced','es-MX','Paulina'), premium=voice('premium','es-MX','Paulina'), monica=voice('compact','es-ES','Monica');
+                const effect={id:'com.apple.speech.synthesis.voice.Organ',code:'en-US',name:'Organ'};
+                const list=[tiny,compact,enhanced,premium,monica,effect];
+                check(sophiaSpeech.catalog(list).length===2&&sophiaSpeech.catalog(list)[0].id===premium.id,'quality grouping and effect filtering');
+                check(sophiaSpeech.catalog(list,{'es-MX':tiny.id})[0].id===tiny.id,'preserve explicit preference');
+                check(sophiaSpeech.catalog([tiny,compact])[0].id===compact.id,'compact preferred to super compact');
+                voices=list;state.accents.es='es-MX';state.voicePrefs['es-MX']=tiny.id;
+                chooseVoice('es');
+                check(overlay.querySelector('.sheet-body').textContent.includes('已選')&&overlay.querySelectorAll('div.sheet-row').length===2,'one voice per speaker and region');
+                closeSheet();
+                const previousList=probe.voices;
+                probe.voices=list.map(v=>({voiceURI:v.id,lang:v.code,name:v.name,default:true}));
+                const best=send('play',{code:'es-MX',text:'test'});
+                let bestVoice=await next(++n);check(bestVoice.voice.voiceURI===premium.id,'default premium playback');await complete(bestVoice);await best;
+                const saved=send('play',{code:'es-MX',text:'test',voice:tiny.id});
+                bestVoice=await next(++n);check(bestVoice.voice.voiceURI===tiny.id,'explicit variant playback');await complete(bestVoice);await saved;
+                probe.voices=previousList;
                 let done=0;
                 const p=play(version,true,true,()=>{done++});
                 let u=await next(++n);

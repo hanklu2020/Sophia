@@ -642,7 +642,7 @@ async function voiceMenu() {
 
 function chooseVoice(id) {
     const body = sheet(resource(id).name + "聲音");
-    const matching = voices.filter(voice => localeLanguage(voice.code) === id);
+    const matching = sophiaSpeech.catalog(voices.filter(voice => localeLanguage(voice.code) === id),state.voicePrefs);
     const target = accent(id);
     const preferred = matching.filter(voice => voice.code === target);
     const others = matching.filter(voice => voice.code !== target);
