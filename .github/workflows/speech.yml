@@ -1,0 +1,161 @@
+name: Sophia 0.3.0 speech verification
+on:
+  push:
+    branches: ['verify/speech-030']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser test runtime
+        run: |
+          npm install --no-save playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Verify data continuity in real Chromium
+        run: |
+          mkdir -p /tmp/sophia-www
+          ln -s "$PWD" /tmp/sophia-www/Sophia
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/sophia-www >/tmp/sophia-http.log 2>&1 &
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const os=require('node:os');
+          const path=require('node:path');
+          (async()=>{
+            const profile=fs.mkdtempSync(path.join(os.tmpdir(),'sophia-test-'));
+            const url='http://127.0.0.1:8765/Sophia/';
+            let ctx=await chromium.launchPersistentContext(profile,{headless:true});
+            try {
+              let page=ctx.pages()[0];
+              await page.goto(url);
+              await page.waitForFunction(()=>typeof state!=='undefined' && state!=null && typeof sophiaStorage!=='undefined');
+              await page.evaluate(()=>navigator.serviceWorker.ready);
+              await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+              const cdp=await ctx.newCDPSession(page);
+              const manifest=await page.evaluate(async()=>{
+                const link=document.querySelector('link[rel=manifest]');
+                return (await fetch(link.href)).json();
+              });
+              assert.equal(manifest.display,'standalone');
+              assert.equal(manifest.scope,'./');
+              assert.equal(manifest.start_url,'./');
+              assert.equal(manifest.name,'Sophia');
+              const errors=await cdp.send('Page.getInstallabilityErrors');
+              assert.deepEqual(errors.installabilityErrors,[]);
+              console.log('PASS Chromium installability at project subpath');
+              assert.equal(await page.evaluate(()=>document.documentElement.dataset.displayMode),'browser');
+              await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
+              await page.reload();
+              await page.waitForFunction(()=>document.documentElement.dataset.displayMode==='standalone');
+              console.log('PASS browser mode and simulated iOS standalone flag');
+              await page.setViewportSize({width:390,height:844});
+              await page.waitForFunction(()=>document.querySelector('#app').getBoundingClientRect().height===844);
+              await page.evaluate(()=>{const root=document.documentElement;root.style.setProperty('--safe-top','47px');root.style.setProperty('--safe-bottom','34px')});
+              const geometry=await page.evaluate(()=>{const a=document.querySelector('#app');const f=a.querySelector('.frame');return {top:getComputedStyle(a).paddingTop,bottom:getComputedStyle(a).paddingBottom,height:a.getBoundingClientRect().height,frameTop:f.getBoundingClientRect().top,frameBottom:f.getBoundingClientRect().bottom}});
+              assert.equal(geometry.top,'47px');assert.equal(geometry.bottom,'34px');assert.equal(geometry.height,844);assert.equal(geometry.frameTop,47);assert.equal(geometry.frameBottom,810);
+              await page.setViewportSize({width:390,height:650});
+              await page.waitForFunction(()=>document.querySelector('#app').getBoundingClientRect().height===650);
+              console.log('PASS adaptive viewport and injected safe area');
+              assert.equal(await page.evaluate(()=>typeof window.speechSynthesis==='object'&&typeof SpeechSynthesisUtterance==='function'),true);
+              console.log('PASS browser exposes Web Speech API');
+              await page.addInitScript(()=>{
+                const list=['zh-TW','en-US','es-MX','ja-JP','ko-KR','en-GB'].map(lang=>({lang,voiceURI:'test-'+lang,name:lang,default:false}));
+                window.speechProbe={calls:[],cancelled:0,getVoices:()=>list,addEventListener(){},removeEventListener(){},speak(u){this.calls.push(u)},cancel(){this.cancelled++}};
+                Object.defineProperty(window,'speechSynthesis',{value:window.speechProbe,configurable:true});
+                Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(text){this.text=text}},configurable:true});
+              });
+              await page.reload();
+              await page.waitForFunction(()=>typeof state!=='undefined'&&state!=null);
+              await page.evaluate(async()=>{
+                const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+                const probe=window.speechProbe;
+                const list=await send('voices');
+                check(list.length===6,'voice listing');
+                for(const code of ['zh-TW','en-US','es-MX','ja-JP','ko-KR']){
+                  const p=send('play',{code,text:'test',slow:false});
+                  const u=probe.calls.at(-1);
+                  check(u.lang===code&&u.rate===1&&u.voice.voiceURI==='test-'+code,'language mapping');
+                  u.onstart();u.onend();await p;
+                }
+                const version={id:'speech-test',language:'en',locale:'en-US',text:'test'};
+                state.voicePrefs['en-US']='test-en-GB';
+                let done=0;
+                const p=play(version,true,true,()=>{done++});
+                let u=probe.calls.at(-1);
+                check(u.rate===0.65&&u.voice.voiceURI==='test-en-GB','slow and chosen voice');
+                u.onstart();u.onend();await p;
+                check(done===1&&!playback,'completion callback');
+                const first=play(version,true,false,()=>{done++});
+                const stale=probe.calls.at(-1);
+                const second=play({...version,id:'next'},true,false,()=>{done++});
+                stale.onend();await first;
+                check(playback?.version.id==='next'&&done===1,'old completion ignored');
+                u=probe.calls.at(-1);u.onstart();u.onend();await second;
+                check(done===2&&!playback,'replacement completes');
+                const chain=play(version,true,false,()=>{play({...version,id:'chain'},true,false,()=>{done++})});
+                probe.calls.at(-1).onend();await chain;
+                check(playback?.version.id==='chain','continuous chain');
+                probe.calls.at(-1).onend();
+                check(done===3&&!playback,'chain completes');
+                const stopped=play(version,true,false,()=>{done++});
+                u=probe.calls.at(-1);stopPlayback();u.onend();await stopped;
+                check(done===3&&!playback,'stop suppresses callback');
+                const failed=play(version,true,false);
+                probe.calls.at(-1).onerror({error:'synthesis-failed'});await failed;
+                check(!playback,'failure clears playing state');
+              });
+              console.log('PASS simulated engine five languages, rates, voice choice, chain, interruption and error handling');
+              const fixture=await page.evaluate(()=>{
+                const book=sampleBook();
+                book.layout=book.cards.map(c=>c.id);
+                book.growthBookVersion=growthBookVersion;
+                const scene=growthScenes.scenes[0];
+                book.practice={sceneId:scene.id,profileId:scene.defaultProfileId,language:growthScenes.languageIds[0],turnId:scene.entryTurnId,path:[],partnerRoute:[],completed:false};
+                return makeFullBackup(book);
+              });
+              const res=await page.evaluate(async input=>{
+                const result=readFullBackup(input);
+                await replaceWithBackup(result.book);
+                return {same:JSON.stringify(makeFullBackup(state))===JSON.stringify(input),progressDropped:result.progressDropped};
+              },fixture);
+              assert.equal(res.same,true);assert.equal(res.progressDropped,false);
+              console.log('PASS complete backup roundtrip and practice state');
+              await page.reload();
+              await page.waitForFunction(()=>typeof state!=='undefined'&&state!=null);
+              assert.deepEqual(await page.evaluate(()=>makeFullBackup(state)),fixture);
+              console.log('PASS reload persisted data');
+              assert.equal(await page.evaluate(async input=>{
+                const before=JSON.stringify(await sophiaStorage.read());
+                input.book.cards.push(input.book.cards[0]);
+                let rejected=false;
+                try {await replaceWithBackup(readFullBackup(input).book)} catch {rejected=true}
+                return rejected&&JSON.stringify(await sophiaStorage.read())===before;
+              },fixture),true);
+              console.log('PASS invalid import leaves persisted data intact');
+              assert.equal(await page.evaluate(async()=>{
+                const before=JSON.stringify(await sophiaStorage.read());
+                const original=IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put=function(...args){
+                  const result=original.apply(this,args);
+                  this.transaction.abort();
+                  return result;
+                };
+                let rejected=false;
+                try {await sophiaStorage.write({cards:[]})} catch {rejected=true}
+                finally {IDBObjectStore.prototype.put=original}
+                return rejected&&JSON.stringify(await sophiaStorage.read())===before;
+              }),true);
+              console.log('PASS real transaction abort preserves last committed snapshot');
+              await ctx.close();
+              ctx=await chromium.launchPersistentContext(profile,{headless:true});
+              page=ctx.pages()[0];await page.goto(url);
+              await page.waitForFunction(()=>typeof state!=='undefined'&&state!=null);
+              assert.deepEqual(await page.evaluate(()=>makeFullBackup(state)),fixture);
+              console.log('PASS browser process restart restores data and progress');
+            } finally {await ctx.close();fs.rmSync(profile,{recursive:true,force:true})}
+          })().catch(error=>{console.error(error);process.exit(1)});
+          JS

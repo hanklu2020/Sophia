@@ -47,21 +47,22 @@ function send(action,payload = {}) {
 
 function preview(action,payload) {
     if (action === "ready") {
-        return sophiaStorage.read().then(book => ({book, voices:[], hasKey:false}));
+        return sophiaStorage.read().then(book => ({book, voices:sophiaSpeech.voices(), hasKey:false}));
     }
     if (action === "save") return sophiaStorage.write(payload);
     if (action === "ruby") return Promise.resolve([]);
-    if (action === "play") return Promise.reject(new Error("在 iPhone App 裡可用系統聲音播放。"));
+    if (action === "play") return sophiaSpeech.play(payload);
+    if (action === "stop") return Promise.resolve(sophiaSpeech.stop());
     if (action === "key" || action === "generate") return Promise.reject(new Error("請使用 iPhone App。"));
     if (action === "keyStatus") return Promise.resolve(false);
-    if (action === "voices") return Promise.resolve([]);
+    if (action === "voices") return sophiaSpeech.listVoices();
     if (action === "usage") return Promise.resolve({used:0,limit:10});
     if (action === "generationLimit") return Promise.resolve({used:0,limit:payload.limit});
     return Promise.resolve(true);
 }
 
 function loadVoices() {
-    if (!voiceRequest) {
+    if (!voiceRequest || !native) {
         voiceRequest = send("voices").then(list => { voices = list; }).catch(error => {
             voiceRequest = undefined;
             toast(error.message);
@@ -178,6 +179,8 @@ function settlePlayback(token, finished) {
 }
 
 window.growthSpeechEnded = (token, finished = true) => settlePlayback(token, finished);
+window.addEventListener("pagehide", stopPlayback);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopPlayback(); });
 
 function updatePlayback() {
     for (const control of document.querySelectorAll("[data-play-id]")) {
@@ -649,7 +652,7 @@ function chooseVoice(id) {
         button("試聽","text-button",async () => {
             const sample = samples.find(item => item.text[id])?.text[id] || currentCard()?.versions.find(v => v.language === id)?.text;
             if (!sample) { toast("先新增一句" + resource(id).name + "即可試聽。"); return; }
-            try { await send("play",{code:voice.code,text:sample,voice:voice.id}); }
+            try { stopPlayback(); await send("play",{code:voice.code,text:sample,voice:voice.id}); }
             catch (error) { toast(error.message); }
         })));
         const caption = body.lastChild.firstChild;

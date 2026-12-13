@@ -1,7 +1,7 @@
 "use strict";
-const CACHE="sophia-shell-0.2.0";
+const CACHE="sophia-shell-0.3.0";
 const ROOT=new URL("./",self.location.href);
-const paths=["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","mark.png","style.css","storage.js","pwa.js","data.js","book.js","scenes.js","arrange.js","generate.js","import.js","complete.js","practice.js","scripture-catalog.js","scripture-remote.js","scriptures.js","backup.js","app.js"];
+const paths=["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","mark.png","style.css","storage.js","speech.js","pwa.js","data.js","book.js","scenes.js","arrange.js","generate.js","import.js","complete.js","practice.js","scripture-catalog.js","scripture-remote.js","scriptures.js","backup.js","app.js"];
 const assets=new Set(paths.map(path=>new URL(path,ROOT).href));
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([...assets]))));
 self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()));
