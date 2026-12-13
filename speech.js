@@ -1,25 +1,37 @@
 "use strict";
 
-// Preserve the existing native bridge's voice and token contract.
+// WebKit can report an immediate end when speak follows cancel too closely.
 const sophiaSpeech = (() => {
     const engine = window.speechSynthesis;
-    let active = null;
+    const quietMs = 350;
+    let active = null, cancelledAt = -Infinity;
+    const now = () => performance.now();
     const normalize = code => String(code || "").replaceAll("_","-").toLowerCase();
     const language = code => {
         const locale = normalize(code);
         return /^zh-(hk|mo)(-|$)/.test(locale) ? "yue" : locale.split("-")[0];
     };
-    function available() { return engine ? engine.getVoices() : []; }
-    function voices() {
-        return available().map(v => ({id:v.voiceURI,code:v.lang.replaceAll("_","-"),name:v.name,label:v.name}));
-    }
+    const available = () => engine ? engine.getVoices() : [];
+    const voices = () => available().map(v => ({id:v.voiceURI,code:v.lang.replaceAll("_","-"),name:v.name,label:v.name}));
     function listVoices() {
         if (!engine || available().length) return Promise.resolve(voices());
         return new Promise(resolve => {
-            const done = () => { clearTimeout(timer); engine.removeEventListener("voiceschanged",done); resolve(voices()); };
-            const timer = setTimeout(done,1000);
-            engine.addEventListener("voiceschanged",done,{once:true});
+            const done = () => {
+                if (!available().length) return;
+                finish();
+            };
+            const finish = () => {
+                clearTimeout(timer);
+                engine.removeEventListener("voiceschanged",done);
+                resolve(voices());
+            };
+            const timer = setTimeout(finish,2500);
+            engine.addEventListener("voiceschanged",done);
         });
+    }
+    function cancelEngine() {
+        cancelledAt = now();
+        engine.cancel();
     }
     function stop() {
         const previous = active;
@@ -27,29 +39,23 @@ const sophiaSpeech = (() => {
         if (previous) {
             clearTimeout(previous.timer);
             previous.resolve(true);
+            if (previous.submitted) cancelEngine();
         }
-        if (previous) engine?.cancel();
         return true;
+    }
+    function choose(code,voice) {
+        const locale = normalize(code);
+        const same = available().filter(v => language(v.lang) === language(code));
+        const exact = same.filter(v => normalize(v.lang) === locale);
+        return same.find(v => v.voiceURI === voice) || exact.find(v => v.default) ||
+            exact[0] || same.find(v => v.default) || same[0];
     }
     function play({code,text,voice,slow,token}) {
         if (!engine || typeof SpeechSynthesisUtterance !== "function")
             return Promise.reject(new Error("此瀏覽器不支援系統語音朗讀。"));
         stop();
-        const locale = normalize(code);
-        const list = available();
-        const sameLanguage = list.filter(v => language(v.lang) === language(code));
-        const exact = sameLanguage.filter(v => normalize(v.lang) === locale);
-        const selected = sameLanguage.find(v => v.voiceURI === voice) ||
-            exact.find(v => v.default) || exact[0] ||
-            sameLanguage.find(v => v.default) || sameLanguage[0];
-        if (list.length && !selected)
-            return Promise.reject(new Error("找不到這個語言的系統聲音，請檢查 iPhone 語音設定。"));
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = selected?.lang || code;
-        if (selected) utterance.voice = selected;
-        utterance.rate = slow ? 0.65 : 1;
         return new Promise((resolve,reject) => {
-            const run = {utterance,resolve,reject,timer:null};
+            const run = {resolve,reject,timer:null,submitted:false,retried:false,utterance:null};
             active = run;
             function finish(error) {
                 if (active !== run) return;
@@ -61,22 +67,68 @@ const sophiaSpeech = (() => {
                     if (token != null) window.growthSpeechEnded?.(token,true);
                 }
             }
-            run.timer = setTimeout(() => {
-                finish(new Error("語音未開始播放，請再試一次或更換系統聲音。"));
-                engine.cancel();
-            },12000);
-            utterance.onstart = () => {
+            function waitIdle(deadline=now()+3000) {
                 if (active !== run) return;
-                clearTimeout(run.timer);
-                run.timer = setTimeout(() => {
-                    finish(new Error("朗讀逾時，請再試一次。"));
-                    engine.cancel();
-                },Math.max(60000,Math.min(300000,text.length*1000)));
-            };
-            utterance.onend = () => finish();
-            utterance.onerror = event => finish(new Error("無法播放語音（" + (event.error || "未知錯誤") + "）。"));
-            try { engine.speak(utterance); }
-            catch (error) { finish(error); }
+                const remaining = quietMs - (now()-cancelledAt);
+                if (remaining > 0 || engine.speaking || engine.pending) {
+                    if (now() >= deadline) { finish(new Error("語音引擎尚未停止，請稍後再試。")); return; }
+                    run.timer = setTimeout(()=>waitIdle(deadline),Math.max(40,remaining));
+                    return;
+                }
+                start();
+            }
+            function start() {
+                if (active !== run) return;
+                const selected = choose(code,voice);
+                if (!selected) {
+                    finish(new Error("找不到這個語言的系統聲音，請檢查 iPhone 語音設定。"));
+                    return;
+                }
+                const u = new SpeechSynthesisUtterance(text);
+                run.utterance = u;
+                u.voice = selected;
+                u.lang = selected.lang;
+                u.rate = slow ? 0.65 : 1;
+                let started = null;
+                const current = () => active === run && run.utterance === u;
+                function timeout(message) {
+                    if (!current()) return;
+                    finish(new Error(message));
+                    cancelEngine();
+                }
+                run.timer = setTimeout(()=>timeout("語音未開始播放，請再試一次或更換系統聲音。"),12000);
+                u.onstart = () => {
+                    if (!current()) return;
+                    started = now();
+                    clearTimeout(run.timer);
+                    run.timer = setTimeout(()=>timeout("朗讀逾時，請再試一次。"),Math.max(60000,Math.min(300000,text.length*1000)));
+                };
+                u.onend = () => {
+                    if (!current()) return;
+                    if (started === null || now()-started < 40) {
+                        clearTimeout(run.timer);
+                        run.submitted = false;
+                        run.utterance = null;
+                        if (run.retried) {
+                            finish(new Error("語音異常結束，請再按一次播放或更換聲音。"));
+                            return;
+                        }
+                        run.retried = true;
+                        cancelledAt = now(); // quiet period without another cancel
+                        waitIdle();
+                        return;
+                    }
+                    finish();
+                };
+                u.onerror = event => {
+                    if (current()) finish(new Error("無法播放語音（" + (event.error || "未知錯誤") + "）。"));
+                };
+                try { run.submitted = true; engine.speak(u); }
+                catch(error) { finish(error); }
+            }
+            // Keep the normal path synchronous with the user's tap.
+            if (available().length) waitIdle();
+            else listVoices().then(()=>{if(active===run)waitIdle();},finish);
         });
     }
     return {voices,listVoices,play,stop};

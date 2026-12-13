@@ -1,7 +1,7 @@
-name: Sophia 0.3.0 speech verification
+name: Sophia 0.3.1 speech verification
 on:
   push:
-    branches: ['verify/speech-030']
+    branches: ['verify/speech-031']
 permissions:
   contents: read
 jobs:
@@ -63,8 +63,9 @@ jobs:
               assert.equal(await page.evaluate(()=>typeof window.speechSynthesis==='object'&&typeof SpeechSynthesisUtterance==='function'),true);
               console.log('PASS browser exposes Web Speech API');
               await page.addInitScript(()=>{
+                const events=new EventTarget();
                 const list=['zh-TW','en-US','es-MX','ja-JP','ko-KR','en-GB'].map(lang=>({lang,voiceURI:'test-'+lang,name:lang,default:false}));
-                window.speechProbe={calls:[],cancelled:0,getVoices:()=>list,addEventListener(){},removeEventListener(){},speak(u){this.calls.push(u)},cancel(){this.cancelled++}};
+                window.speechProbe={list,voices:[],calls:[],cancelled:0,speaking:false,pending:false,getVoices(){return this.voices},addEventListener:events.addEventListener.bind(events),removeEventListener:events.removeEventListener.bind(events),emit(){events.dispatchEvent(new Event('voiceschanged'))},speak(u){this.calls.push(u)},cancel(){this.cancelled++}};
                 Object.defineProperty(window,'speechSynthesis',{value:window.speechProbe,configurable:true});
                 Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(text){this.text=text}},configurable:true});
               });
@@ -73,42 +74,62 @@ jobs:
               await page.evaluate(async()=>{
                 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
                 const probe=window.speechProbe;
-                const list=await send('voices');
-                check(list.length===6,'voice listing');
+                const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+                const next=async n=>{for(let i=0;i<160;i++){if(probe.calls.length>=n)return probe.calls[n-1];await sleep(20)}throw Error('missing speak '+n)};
+                const complete=async u=>{u.onstart();await sleep(70);u.onend()};
+                let n=0;
+                const initial=send('play',{code:'en-US',text:'test'});
+                await sleep(100);check(probe.calls.length===0,'wait for loaded voices');
+                probe.voices=probe.list;probe.emit();
+                await complete(await next(++n));await initial;
+                check((await send('voices')).length===6,'voice listing');
                 for(const code of ['zh-TW','en-US','es-MX','ja-JP','ko-KR']){
                   const p=send('play',{code,text:'test',slow:false});
-                  const u=probe.calls.at(-1);
+                  const u=await next(++n);
                   check(u.lang===code&&u.rate===1&&u.voice.voiceURI==='test-'+code,'language mapping');
-                  u.onstart();u.onend();await p;
+                  await complete(u);await p;
                 }
                 const version={id:'speech-test',language:'en',locale:'en-US',text:'test'};
                 state.voicePrefs['en-US']='test-en-GB';
                 let done=0;
                 const p=play(version,true,true,()=>{done++});
-                let u=probe.calls.at(-1);
+                let u=await next(++n);
                 check(u.rate===0.65&&u.voice.voiceURI==='test-en-GB','slow and chosen voice');
-                u.onstart();u.onend();await p;
+                await complete(u);await p;
                 check(done===1&&!playback,'completion callback');
                 const first=play(version,true,false,()=>{done++});
-                const stale=probe.calls.at(-1);
+                const stale=await next(++n);
                 const second=play({...version,id:'next'},true,false,()=>{done++});
                 stale.onend();await first;
                 check(playback?.version.id==='next'&&done===1,'old completion ignored');
-                u=probe.calls.at(-1);u.onstart();u.onend();await second;
+                await sleep(150);check(probe.calls.length===n,'cancel cooldown');
+                await complete(await next(++n));await second;
                 check(done===2&&!playback,'replacement completes');
                 const chain=play(version,true,false,()=>{play({...version,id:'chain'},true,false,()=>{done++})});
-                probe.calls.at(-1).onend();await chain;
+                await complete(await next(++n));await chain;
                 check(playback?.version.id==='chain','continuous chain');
-                probe.calls.at(-1).onend();
+                await complete(await next(++n));await sleep(20);
                 check(done===3&&!playback,'chain completes');
                 const stopped=play(version,true,false,()=>{done++});
-                u=probe.calls.at(-1);stopPlayback();u.onend();await stopped;
+                u=await next(++n);stopPlayback();u.onend();await stopped;
                 check(done===3&&!playback,'stop suppresses callback');
+                const retry=play(version,true,false,()=>{done++});
+                u=await next(++n);u.onend();
+                check(done===3,'instant end does not advance');
+                await complete(await next(++n));await retry;
+                check(done===4&&!playback,'retry completes');
+                const fail=play(version,true,false,()=>{done++});
+                (await next(++n)).onend();(await next(++n)).onend();await fail;
+                check(done===4&&!playback,'repeated instant end fails without advancing');
                 const failed=play(version,true,false);
-                probe.calls.at(-1).onerror({error:'synthesis-failed'});await failed;
+                (await next(++n)).onerror({error:'synthesis-failed'});await failed;
                 check(!playback,'failure clears playing state');
+                probe.voices=[];
+                const waiting=play(version,true,false,()=>{done++});
+                stopPlayback();probe.voices=probe.list;probe.emit();await waiting;
+                await sleep(500);check(probe.calls.length===n&&done===4,'stop during voice loading');
               });
-              console.log('PASS simulated engine five languages, rates, voice choice, chain, interruption and error handling');
+              console.log('PASS simulated speech: loading, five languages, rate, voice, chain, cancellation cooldown, instant-end retry and failure');
               const fixture=await page.evaluate(()=>{
                 const book=sampleBook();
                 book.layout=book.cards.map(c=>c.id);
