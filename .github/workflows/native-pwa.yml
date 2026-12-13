@@ -53,6 +53,7 @@ jobs:
               await page.waitForFunction(()=>document.documentElement.dataset.displayMode==='standalone');
               console.log('PASS browser mode and simulated iOS standalone flag');
               await page.setViewportSize({width:390,height:844});
+              await page.waitForFunction(()=>document.querySelector('#app').getBoundingClientRect().height===844);
               await page.evaluate(()=>{const root=document.documentElement;root.style.setProperty('--safe-top','47px');root.style.setProperty('--safe-bottom','34px')});
               const geometry=await page.evaluate(()=>{const a=document.querySelector('#app');const f=a.querySelector('.frame');return {top:getComputedStyle(a).paddingTop,bottom:getComputedStyle(a).paddingBottom,height:a.getBoundingClientRect().height,frameTop:f.getBoundingClientRect().top,frameBottom:f.getBoundingClientRect().bottom}});
               assert.equal(geometry.top,'47px');assert.equal(geometry.bottom,'34px');assert.equal(geometry.height,844);assert.equal(geometry.frameTop,47);assert.equal(geometry.frameBottom,810);
