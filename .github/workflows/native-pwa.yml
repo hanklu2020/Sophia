@@ -47,9 +47,11 @@ jobs:
               const errors=await cdp.send('Page.getInstallabilityErrors');
               assert.deepEqual(errors.installabilityErrors,[]);
               console.log('PASS Chromium installability at project subpath');
-              await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'display-mode',value:'standalone'}]});
+              assert.equal(await page.evaluate(()=>document.documentElement.dataset.displayMode),'browser');
+              await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
+              await page.reload();
               await page.waitForFunction(()=>document.documentElement.dataset.displayMode==='standalone');
-              console.log('PASS emulated standalone detection');
+              console.log('PASS browser mode and simulated iOS standalone flag');
               await page.setViewportSize({width:390,height:844});
               await page.evaluate(()=>{const root=document.documentElement;root.style.setProperty('--safe-top','47px');root.style.setProperty('--safe-bottom','34px')});
               const geometry=await page.evaluate(()=>{const a=document.querySelector('#app');const f=a.querySelector('.frame');return {top:getComputedStyle(a).paddingTop,bottom:getComputedStyle(a).paddingBottom,height:a.getBoundingClientRect().height,frameTop:f.getBoundingClientRect().top,frameBottom:f.getBoundingClientRect().bottom}});
