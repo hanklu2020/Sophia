@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Sophia Speech Test"><title>Sophia 語音診斷</title>
+<style>
+*{box-sizing:border-box}body{font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#f9f8f1;color:#20382b;margin:0;padding:max(20px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));max-width:680px;margin-inline:auto}h1{font-size:25px}p{line-height:1.55}label{display:block;margin:12px 0}button,select{font:inherit;border:1px solid #bccdc0;border-radius:10px;padding:12px;background:#fff;color:#20382b;min-height:44px}button{margin:4px 0;background:#28543c;color:white}select{width:100%}textarea{width:100%;min-height:200px;font:12px monospace;white-space:pre-wrap}small{display:block;line-height:1.5}section{border-top:1px solid #ccd7ca;padding:12px 0}.row{display:flex;gap:6px;flex-wrap:wrap}.row button{flex:1}strong{color:#28543c}
+</style>
+<h1>Sophia 語音診斷</h1><p id="env"></p><small>獨立測試，不讀寫學習資料，不上傳診斷紀錄。</small>
+<section><strong>1. 音訊輸出</strong><p>測試短音，確認音量與音訊輸出路徑。</p><div class="row"><button id="tone">播放短音</button><button id="media">播放音訊檔</button></div></section>
+<section><strong>2. 語音引擎</strong><label>語言<select id="lang"><option value="en-US">英文</option><option value="zh-TW">中文</option><option value="ja-JP">日文</option><option value="ko-KR">韓文</option><option value="es-MX">西班牙文</option></select></label>
+<label>指定聲音<select id="voice"></select></label><p id="counts"></p><button id="refresh">重新取得聲音</button><div class="row"><button id="default">預設聲音</button><button id="explicit">指定聲音</button><button id="slow">指定聲音（慢速）</button></div><div class="row"><button id="cancel">停止</button><button id="resume">Resume + 指定聲音</button></div><div class="row"><button id="heard">有聽到</button><button id="silent">沒有聽到</button></div><small>每次測試後點「有聽到」或「沒有聽到」。等候最多 15 秒。</small></section>
+<section><strong>3. 診斷紀錄</strong><p>請複製紀錄回傳，或截圖。</p><textarea id="log" readonly></textarea><div class="row"><button id="copy">複製紀錄</button><button id="share">分享紀錄</button></div></section>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),s=window.speechSynthesis;
+const codes=['en-US','zh-TW','ja-JP','ko-KR','es-MX'],words={'en-US':'Hello. This is a voice test.','zh-TW':'你好，這是語音測試。','ja-JP':'こんにちは。音声のテストです。','ko-KR':'안녕하세요. 음성 테스트입니다.','es-MX':'Hola. Esta es una prueba de voz.'};
+const mode=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true?'Standalone':'Safari / browser';
+let all=[],active=null,last='none',seq=0,audio,context;
+const log=(msg)=>{$('log').value+=new Date().toLocaleTimeString()+' '+msg+'\n';$('log').scrollTop=$('log').scrollHeight};
+const flags=()=>s?'speaking='+s.speaking+' pending='+s.pending+' paused='+s.paused:'unsupported';
+$('env').textContent=mode+' · Web Speech '+(s?'API 可用':'API 不可用');
+log('mode='+mode+'; '+navigator.userAgent+'; '+flags());
+const base=x=>String(x).replaceAll('_','-').toLowerCase().split('-')[0];
+function refresh(){try{all=s?s.getVoices():[];const c=$('lang').value;const list=all.filter(v=>base(v.lang)===base(c));$('voice').replaceChildren(...list.map((v,i)=>new Option(v.name+' · '+v.lang+(v.localService?' · local':''),String(all.indexOf(v)))));if(!list.length)$('voice').append(new Option('沒有相符聲音',''));const summary=codes.map(k=>k+':'+all.filter(v=>base(v.lang)===base(k)).length).join(' / ');$('counts').textContent='總數 '+all.length+' · '+summary;log('voices='+all.length+' '+summary)}catch(e){log('voices error '+e.message)}}
+s?.addEventListener('voiceschanged',refresh);$('refresh').onclick=refresh;$('lang').onchange=refresh;refresh();
+function stop(){if(active){clearTimeout(active.timer);active=null;}s?.cancel();log('cancel '+flags())}
+function run(kind,slow=false,resume=false){if(!s||!window.SpeechSynthesisUtterance){log('unsupported');return}if(active)stop();const code=$('lang').value,v=$('voice').value===''?null:all[Number($('voice').value)];if(kind==='explicit'&&!v){log('No matching voice; select another language');return}const u=new SpeechSynthesisUtterance(words[code]);u.lang=code;u.rate=slow?0.65:1;if(kind==='explicit')u.voice=v;const id=++seq,t=performance.now();last='#'+id+' '+kind+' '+code+(slow?' slow':'')+(resume?' resume':'');log(last+' voice='+(u.voice?.name||'(unset)')+' '+flags());const run={u,timer:null};active=run;
+const event=(name,e)=>{log('#'+id+' '+name+' +'+Math.round(performance.now()-t)+'ms '+flags()+(e?.error?' error='+e.error:''));if(name==='end'||name==='error'){clearTimeout(run.timer);if(active===run)active=null}};
+u.onstart=e=>event('start',e);u.onend=e=>event('end',e);u.onerror=e=>event('error',e);u.onpause=e=>event('pause',e);u.onresume=e=>event('resume',e);
+run.timer=setTimeout(()=>{if(active===run){log('#'+id+' timeout 15s '+flags());active=null;s.cancel()}},15000);
+try{if(resume)s.resume();s.speak(u);log('#'+id+' speak returned '+flags())}catch(e){clearTimeout(run.timer);active=null;log('#'+id+' exception '+e.message)}}
+$('default').onclick=()=>run('default');$('explicit').onclick=()=>run('explicit');$('slow').onclick=()=>run('explicit',true);$('resume').onclick=()=>run('explicit',false,true);$('cancel').onclick=stop;
+$('heard').onclick=()=>log(last+' human: audible');$('silent').onclick=()=>log(last+' human: silent');
+$('tone').onclick=async()=>{last='Web Audio tone';try{context??=new (window.AudioContext||window.webkitAudioContext)();await context.resume();const o=context.createOscillator(),g=context.createGain();o.frequency.value=440;g.gain.value=.15;o.connect(g).connect(context.destination);o.start();o.stop(context.currentTime+.5);log(last+' state='+context.state)}catch(e){log(last+' error '+e.message)}};
+$('media').onclick=()=>{last='HTML audio tone';try{const n=8000,b=new ArrayBuffer(44+n*2),d=new DataView(b);const str=(p,x)=>{for(let i=0;i<x.length;i++)d.setUint8(p+i,x.charCodeAt(i))};str(0,'RIFF');d.setUint32(4,36+n*2,true);str(8,'WAVE');str(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,8000,true);d.setUint32(28,16000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);str(36,'data');d.setUint32(40,n*2,true);for(let i=0;i<n;i++)d.setInt16(44+i*2,Math.round(4000*Math.sin(2*Math.PI*440*i/8000)),true);audio=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));audio.onended=()=>log('HTML audio ended');audio.play().then(()=>log('HTML audio playing')).catch(e=>log('HTML audio error '+e.message))}catch(e){log('HTML audio error '+e.message)}};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').value);$('copy').textContent='已複製'}catch{$('log').focus();$('log').select()}};$('share').onclick=()=>navigator.share?.({title:'Sophia Speech Diagnostics',text:$('log').value}).catch(()=>{});
+</script></html>
