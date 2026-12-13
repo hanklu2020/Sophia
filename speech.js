@@ -88,7 +88,7 @@ const sophiaSpeech = (() => {
                 run.utterance = u;
                 u.voice = selected;
                 u.lang = selected.lang;
-                u.rate = slow ? 0.65 : 1;
+                u.rate = slow ? 0.50 : 1;
                 let started = null;
                 const current = () => active === run && run.utterance === u;
                 function timeout(message) {

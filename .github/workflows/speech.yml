@@ -1,7 +1,7 @@
-name: Sophia 0.3.1 speech verification
+name: Sophia 0.3.2 speech verification
 on:
   push:
-    branches: ['verify/speech-031']
+    branches: ['verify/speech-032']
 permissions:
   contents: read
 jobs:
@@ -91,10 +91,23 @@ jobs:
                 }
                 const version={id:'speech-test',language:'en',locale:'en-US',text:'test'};
                 state.voicePrefs['en-US']='test-en-GB';
+                voices=probe.list.map(v=>({id:v.voiceURI,code:v.lang,name:v.name}));
+                voices.push(...Array.from({length:5},(_,i)=>({id:'extra-'+i,code:'en-US',name:'Extra '+i})));
+                state.accents.en='en-US';
+                state.voicePrefs['en-US']='extra-4';
+                chooseVoice('en');
+                const menu=overlay.querySelector('.sheet-body');
+                check(menu.children.length===4&&menu.firstChild.textContent.includes('Extra 4'),'selected voice first, compact list');
+                const more=menu.querySelector('details');
+                check(more&&!more.open&&more.textContent.includes('en-GB'),'other voices retained under more');
+                more.open=true;
+                check(more.querySelectorAll('div.sheet-row').length===4,'all remaining voices accessible');
+                closeSheet();
+                state.voicePrefs['en-US']='test-en-GB';
                 let done=0;
                 const p=play(version,true,true,()=>{done++});
                 let u=await next(++n);
-                check(u.rate===0.65&&u.voice.voiceURI==='test-en-GB','slow and chosen voice');
+                check(u.rate===0.50&&u.voice.voiceURI==='test-en-GB','slow and chosen voice');
                 await complete(u);await p;
                 check(done===1&&!playback,'completion callback');
                 const first=play(version,true,false,()=>{done++});

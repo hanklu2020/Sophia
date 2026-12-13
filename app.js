@@ -642,8 +642,14 @@ async function voiceMenu() {
 
 function chooseVoice(id) {
     const body = sheet(resource(id).name + "聲音");
-    for (const voice of voices.filter(voice => localeLanguage(voice.code) === id)) {
-        body.append(put(node("div","sheet-row"),button("","caption",() => {
+    const matching = voices.filter(voice => localeLanguage(voice.code) === id);
+    const target = accent(id);
+    const preferred = matching.filter(voice => voice.code === target);
+    const others = matching.filter(voice => voice.code !== target);
+    const selected = state.voicePrefs[target];
+    preferred.sort((a,b) => Number(b.id === selected) - Number(a.id === selected));
+    function appendVoice(parent,voice) {
+        parent.append(put(node("div","sheet-row"),button("","caption",() => {
             state.accents[id] = voice.code;
             state.voicePrefs[voice.code] = voice.id;
             save();
@@ -655,11 +661,24 @@ function chooseVoice(id) {
             try { stopPlayback(); await send("play",{code:voice.code,text:sample,voice:voice.id}); }
             catch (error) { toast(error.message); }
         })));
-        const caption = body.lastChild.firstChild;
+        const caption = parent.lastChild.firstChild;
         caption.append(node("span","",voice.name),node("small","",regionLabel(voice.code) +
             (state.voicePrefs[voice.code] === voice.id && accent(id) === voice.code ? " · 已選" : "")));
     }
-    if (!body.children.length) body.append(node("p","hint","這台 iPhone 目前沒有這個語言的系統聲音。"));
+    if (!matching.length) {
+        body.append(node("p","hint","這台 iPhone 目前沒有這個語言的系統聲音。"));
+        return;
+    }
+    const primary = preferred.length ? preferred : others;
+    const visible = primary.slice(0,3);
+    for (const voice of visible) appendVoice(body,voice);
+    const remaining = [...primary.slice(3),...(preferred.length ? others : [])];
+    if (remaining.length) {
+        const more = node("details");
+        more.append(node("summary","sheet-row","更多語音（" + remaining.length + "）"));
+        for (const voice of remaining) appendVoice(more,voice);
+        body.append(more);
+    }
 }
 
 function versionMenu(card,version,primary) {
