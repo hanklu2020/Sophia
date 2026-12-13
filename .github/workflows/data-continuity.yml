@@ -1,0 +1,83 @@
+name: Sophia browser verification
+on:
+  push:
+    branches: ['verify/data-continuity-010']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser test runtime
+        run: |
+          npm install --no-save playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Verify data continuity in real Chromium
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/sophia-http.log 2>&1 &
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const os=require('node:os');
+          const path=require('node:path');
+          (async()=>{
+            const profile=fs.mkdtempSync(path.join(os.tmpdir(),'sophia-test-'));
+            const url='http://127.0.0.1:8765/';
+            let ctx=await chromium.launchPersistentContext(profile,{headless:true});
+            try {
+              let page=ctx.pages()[0];
+              await page.goto(url);
+              await page.waitForFunction(()=>typeof state!=='undefined' && state!=null && typeof sophiaStorage!=='undefined');
+              const fixture=await page.evaluate(()=>{
+                const book=sampleBook();
+                book.layout=book.cards.map(c=>c.id);
+                book.growthBookVersion=growthBookVersion;
+                const scene=growthScenes.scenes[0];
+                book.practice={sceneId:scene.id,profileId:scene.defaultProfileId,language:growthScenes.languageIds[0],turnId:scene.entryTurnId,path:[],partnerRoute:[],completed:false};
+                return makeFullBackup(book);
+              });
+              const res=await page.evaluate(async input=>{
+                const result=readFullBackup(input);
+                await replaceWithBackup(result.book);
+                return {same:JSON.stringify(makeFullBackup(state))===JSON.stringify(input),progressDropped:result.progressDropped};
+              },fixture);
+              assert.equal(res.same,true);assert.equal(res.progressDropped,false);
+              console.log('PASS complete backup roundtrip and practice state');
+              await page.reload();
+              await page.waitForFunction(()=>typeof state!=='undefined'&&state!=null);
+              assert.deepEqual(await page.evaluate(()=>makeFullBackup(state)),fixture);
+              console.log('PASS reload persisted data');
+              assert.equal(await page.evaluate(async input=>{
+                const before=JSON.stringify(await sophiaStorage.read());
+                input.book.cards.push(input.book.cards[0]);
+                let rejected=false;
+                try {await replaceWithBackup(readFullBackup(input).book)} catch {rejected=true}
+                return rejected&&JSON.stringify(await sophiaStorage.read())===before;
+              },fixture),true);
+              console.log('PASS invalid import leaves persisted data intact');
+              assert.equal(await page.evaluate(async()=>{
+                const before=JSON.stringify(await sophiaStorage.read());
+                const original=IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put=function(...args){
+                  const result=original.apply(this,args);
+                  this.transaction.abort();
+                  return result;
+                };
+                let rejected=false;
+                try {await sophiaStorage.write({cards:[]})} catch {rejected=true}
+                finally {IDBObjectStore.prototype.put=original}
+                return rejected&&JSON.stringify(await sophiaStorage.read())===before;
+              }),true);
+              console.log('PASS real transaction abort preserves last committed snapshot');
+              await ctx.close();
+              ctx=await chromium.launchPersistentContext(profile,{headless:true});
+              page=ctx.pages()[0];await page.goto(url);
+              await page.waitForFunction(()=>typeof state!=='undefined'&&state!=null);
+              assert.deepEqual(await page.evaluate(()=>makeFullBackup(state)),fixture);
+              console.log('PASS browser process restart restores data and progress');
+            } finally {await ctx.close();fs.rmSync(profile,{recursive:true,force:true})}
+          })().catch(error=>{console.error(error);process.exit(1)});
+          JS
