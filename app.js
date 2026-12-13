@@ -225,7 +225,7 @@ async function play(version,restart = false,slow = state.slow === true,onFinishe
 function heading() {
     const mark = node("img","mark");
     mark.src = "mark.png"; mark.alt = "";
-    const brand = put(node("div","brand"),mark,node("span","","Growth"));
+    const brand = put(node("div","brand"),mark,node("span","","Sophia"));
     return put(node("header","top gutter"),brand,put(node("div","top-actions"),
         showLibrary() ? button("","icon search-icon",() => toggleSearch(),"搜尋句子") : null,
         button("⋯","icon",settings,"設定")));
