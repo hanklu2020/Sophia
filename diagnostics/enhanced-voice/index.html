@@ -12,7 +12,7 @@ let voices=[], events=[], active=null, lastCancel=-Infinity, timer=0;
 const base=v=>v.lang.toLowerCase().split(/[-_]/)[0], meta=v=>v?{name:v.name,lang:v.lang,voiceURI:v.voiceURI,localService:v.localService,default:v.default,qualityHint:/premium/i.test(v.voiceURI)?'premium (URI hint)':/enhanced/i.test(v.voiceURI)?'enhanced (URI hint)':/compact/i.test(v.voiceURI)?'compact (URI hint)':'unknown'}:null;
 function output(){ $('log').value=JSON.stringify({mode,userAgent:navigator.userAgent,total:voices.length,voices:voices.filter(v=>Object.hasOwn(samples,base(v))).map(meta),events},null,2)}
 function note(e){events.push({time:new Date().toISOString(),...e});output()}
-function selected(id){return voices[Number($(id).value)]}
+function selected(id){return $(id).value===''?null:voices[Number($(id).value)]}
 function details(){for(const k of ['a','b'])$('m'+k).textContent=JSON.stringify(meta(selected(k)),null,2)}
 function refresh(){const previous=['a','b'].map(k=>selected(k)?.voiceURI);voices=s?s.getVoices():[];const list=voices.map((v,i)=>({v,i})).filter(x=>base(x.v)===$('lang').value);for(const [n,k] of ['a','b'].entries()){const sel=$(k);sel.replaceChildren(...list.map(({v,i})=>new Option(v.name+' · '+v.lang+' · '+meta(v).qualityHint,String(i))));const match=list.find(x=>x.v.voiceURI===previous[n]);if(match)sel.value=String(match.i);else if(list[n])sel.value=String(list[n].i);sel.disabled=!list.length;} $('count').textContent='系統共 '+voices.length+' 個；本語言 '+list.length+' 個';details();output()}
 function cancel(){clearTimeout(timer);if(active||s?.speaking||s?.pending){active=null;lastCancel=performance.now();s.cancel();note({event:'cancel'});}$('status').textContent='已停止'}
