@@ -30,6 +30,7 @@ jobs:
       - name: Check fixed positions and multilingual matching
         run: node tests/core-lexicon.test.cjs
       - name: Install browser test runtime
+        id: browser_runtime
         run: |
           npm install --no-save playwright@1.55.0
           npx playwright install --with-deps chromium
@@ -38,6 +39,7 @@ jobs:
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/sophia-core-http.log 2>&1 &
           node tests/core-ui.test.cjs
       - name: Verify real old-release upgrade without losing data
+        if: ${{ !cancelled() && steps.browser_runtime.conclusion == 'success' }}
         run: |
           mkdir -p /tmp/sophia-033
           git archive def567a454d1e0bcce476df9e5557817fa5fe9da | tar -x -C /tmp/sophia-033

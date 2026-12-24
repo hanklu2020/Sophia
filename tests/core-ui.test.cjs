@@ -27,8 +27,8 @@ const {chromium}=require("playwright"), assert=require("node:assert/strict");
       const g=await page.evaluate(()=>{
         const grid=document.querySelector(".core-overview-grid"), cells=[...grid.querySelectorAll(".core-cell")];
         const g=grid.getBoundingClientRect();
-        return {visible:cells.every(c=>{const r=c.getBoundingClientRect();return r.top>=g.top-1&&r.bottom<=g.bottom+1&&r.width>0&&r.height>0}),scroll: grid.scrollHeight-grid.clientHeight,
-          clipped:cells.filter(c=>[...c.children].some(t=>{const r=t.getBoundingClientRect(),b=c.getBoundingClientRect();return r.top<b.top-1||r.bottom>b.bottom+1||r.left<b.left-1||r.right>b.right+1})).map(c=>c.innerText)};
+        return {visible:cells.every(c=>{const r=c.getBoundingClientRect();return r.top>=g.top-1&&r.bottom<=g.bottom+1&&r.width>0&&r.height>0&&c.querySelector(".core-term").getClientRects().length>0}),scroll: grid.scrollHeight-grid.clientHeight,
+          clipped:cells.filter(c=>[...c.children].filter(t=>t.getClientRects().length>0).some(t=>{const r=t.getBoundingClientRect(),b=c.getBoundingClientRect();return r.top<b.top-1||r.bottom>b.bottom+1||r.left<b.left-1||r.right>b.right+1})).map(c=>c.innerText)};
       });
       assert.ok(g.visible,JSON.stringify(g));assert.ok(g.scroll<=2,JSON.stringify(g));assert.deepEqual(g.clipped,[]);
     }
