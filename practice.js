@@ -434,21 +434,25 @@ function conversationBubble(scene, turn, run, preferences, index, active) {
     for (const lang of preferences.visible) {
         const version = speechForTurn(turn, run, lang, index);
         if (!version) continue;
-        const line = sentence(node("span","sentence"), version, preferences.rubies);
+        const line = sentence(node("span","sentence"), version, preferences.rubies,true);
         if (preferences.visible.length === 1 && lang === preferences.listening) {
             bubble.append(put(node("div", "conversation-line"), line));
             continue;
         }
         const label = resource(lang).name;
-        const speak = practiceControl(button("", "conversation-line conversation-line-button",
-            () => {
-                if (playback?.version.id === version.id) stopPlayback();
-                else play(version, false, preferences.slow);
-            }, label + "朗讀 · " + version.text), turn.id + "-" + index + "-" + lang);
+        const action = () => {
+            if (performance.now() < suppressClick) return;
+            if (playback?.version.id === version.id) stopPlayback();
+            else play(version, false, preferences.slow);
+        };
+        const speak = practiceControl(button("", "conversation-line-label core-conversation-play",action,
+            label + "朗讀 · " + version.text), turn.id + "-" + index + "-" + lang);
         speak.dataset.playId = version.id;
         speak.dataset.playLabel = label + "朗讀 · " + version.text;
-        speak.append(put(node("span", "conversation-line-label"), node("span", "", label), node("span", "conversation-inline-play", "▶")), line);
-        bubble.append(speak);
+        speak.append(node("span","",label),node("span","conversation-inline-play","▶"));
+        const wrapper = put(node("div","conversation-line conversation-line-button"),speak,line);
+        line.addEventListener("click",action);
+        bubble.append(wrapper);
     }
     if (!speech) bubble.append(node("p", "hint", "這一句暫時無法朗讀。"));
     return bubble;

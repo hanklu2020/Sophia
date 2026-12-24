@@ -1,0 +1,37 @@
+name: Core Lexicon verification
+on:
+  push:
+    branches: ['verify/core-lexicon-040']
+  pull_request:
+    paths:
+      - 'core-lexicon*.js'
+      - 'tests/core-*.cjs'
+      - 'app.js'
+      - 'practice.js'
+      - 'scriptures.js'
+      - 'style.css'
+      - 'sw.js'
+      - 'index.html'
+      - 'backup.js'
+      - '.github/workflows/core-lexicon.yml'
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check fixed positions and multilingual matching
+        run: node tests/core-lexicon.test.cjs
+      - name: Install browser test runtime
+        run: |
+          npm install --no-save playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Test mobile reading flow and offline continuity
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/sophia-core-http.log 2>&1 &
+          node tests/core-ui.test.cjs

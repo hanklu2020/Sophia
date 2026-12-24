@@ -259,6 +259,7 @@ function addListGestures(list) {
         const v = event.touches[0];
         if (event.touches.length !== 1) { complete(event,true); return; }
         touch = {x:v.clientX,y:v.clientY};
+        if (event.target.closest(".core-word-link") && state.coreWordMarks !== false) return;
         const handle = event.target.closest("[data-drag-id]");
         if (handle) press = setTimeout(() => startDrag(handle),330);
     }

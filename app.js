@@ -154,20 +154,9 @@ function accent(id) { return state.accents[id] || resource(id).locale; }
 
 function currentCard() { return state.cards.find(card => card.id === cardID); }
 
-function sentence(parent,version,showRuby) {
+function sentence(parent,version,showRuby,markCore=false) {
     parent.lang = version.locale || accent(version.language);
-    let end = 0;
-    if (showRuby && version.language === "ja") {
-        for (const mark of fixedJapaneseReadings(version.text,version.ruby)) {
-            parent.classList.add("with-ruby");
-            const ruby = put(node("ruby"),document.createTextNode(version.text.slice(mark.start,mark.end)),
-                node("rt","",mark.reading));
-            parent.append(document.createTextNode(version.text.slice(end,mark.start)),ruby);
-            end = mark.end;
-        }
-    }
-    parent.append(document.createTextNode(version.text.slice(end)));
-    return parent;
+    return coreRenderSentence(parent,version,showRuby,markCore);
 }
 
 function settlePlayback(token, finished) {
@@ -296,12 +285,21 @@ function fillList(list) {
     }
     function addRow(id,group) {
         const {version:first,favorite} = visible.get(id);
-        const read = sentence(button("","sentence row-main",() => {
+        const read = sentence(node("div","sentence row-main"),first,state.rubies,true);
+        const openCard = () => {
+            if (performance.now() < suppressClick) return;
             remember();
             detailPath = [...list.querySelectorAll(".row[data-drop-id]")].map(row => row.dataset.dropId);
             cardID = id;
             render();
-        }),first,state.rubies);
+        };
+        read.tabIndex = 0;
+        read.setAttribute("role","group");
+        read.setAttribute("aria-label","句卡：按 Enter 開啟");
+        read.addEventListener("click",openCard);
+        read.addEventListener("keydown",event => {
+            if (event.target===read && ["Enter"," "].includes(event.key)) { event.preventDefault();openCard(); }
+        });
         read.dataset.dragId = id;
         read.dataset.dragLabel = first.text;
         const star = favorite ? node("span","favorite-marker","★") : null;
@@ -343,6 +341,7 @@ function fillList(list) {
             showFavorites ? "這個語言還沒有收藏。" : "這個語言還沒有句子。"),
             !query && !showFavorites ? button("新增一句","pill",() => edit()) : null));
     }
+    coreApplyMarkPreference();
     updatePlayback();
 }
 
@@ -414,6 +413,8 @@ function render() {
     else if (state.homeView === "scriptures") renderScriptures();
     else if (showLibrary()) renderHome();
     else renderScenesHome();
+    coreMountLauncher();
+    coreApplyMarkPreference();
     if (playback?.version.id.startsWith("scripture:") &&
         !app.querySelector(`[data-play-id="${CSS.escape(playback.version.id)}"]`)) stopPlayback();
     updatePlayback();
@@ -499,7 +500,7 @@ function speechSpeedControls() {
 }
 
 function versionLine(card,version,label,primary) {
-    const text = put(node("div","version-text"),label,sentence(node("p","sentence"),version,state.rubies));
+    const text = put(node("div","version-text"),label,sentence(node("p","sentence"),version,state.rubies,true));
     const detail = [primary ? version.label : "",situationLabel(version.situation,false)].filter(Boolean).join(" · ");
     if (detail) text.append(node("p","hint version-label",detail));
     const controls = put(node("div","cluster"),playButton(version),button("⋯","icon",
@@ -512,8 +513,10 @@ function preferredSource(card) { return card.versions.find(v => v.id === card.or
 
 function closeSheet() {
     if (overlay.querySelector('[data-committing="true"]')) return;
+    const wasCore = Boolean(overlay.querySelector(".core-sheet"));
     overlay.replaceChildren();
     app.inert = false;
+    if (wasCore) coreRestoreFocus();
 }
 
 function sheet(title) {

@@ -822,7 +822,7 @@ function scriptureTextBlock([,name,locale,language], location, version, prefs, a
     block.append(put(node("header","scripture-card-heading"),node("h2","",name),
         status && node("span","scripture-status",status),put(node("div","cluster scripture-card-controls"),audio,action)));
     const body = node("p","scripture-excerpt");
-    sentence(body,{...version,locale,language},prefs.rubies !== false && Boolean(version.ruby));
+    sentence(body,{...version,locale,language},prefs.rubies !== false && Boolean(version.ruby),true);
     block.append(body);
     return block;
 }

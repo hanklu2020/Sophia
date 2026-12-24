@@ -3,7 +3,7 @@
 const fullBackupFormat = "growth-backup-v1";
 const portableBookFields = [
     "cards", "layout", "order", "active", "rubies", "notes", "voicePrefs", "accents",
-    "slow", "homeView", "practice", "lastSituation", "favoritesOnly", "practicePreferences", "scriptureShelf"
+    "slow", "homeView", "practice", "lastSituation", "favoritesOnly", "practicePreferences", "scriptureShelf", "coreWordMarks"
 ];
 const languageID = value => typeof value === "string" && /^[a-z]{2,8}$/.test(value);
 const isRecord = value => value != null && typeof value === "object" && !Array.isArray(value);
@@ -81,7 +81,7 @@ function validatePortableBook(book) {
         requiredBackupField(map == null || (isRecord(map) && Object.values(map).every(value => typeof value === "string")),
             "語音偏好格式有誤");
     }
-    for (const key of ["rubies", "notes", "slow", "favoritesOnly"]) {
+    for (const key of ["rubies", "notes", "slow", "favoritesOnly", "coreWordMarks"]) {
         requiredBackupField(book[key] == null || typeof book[key] === "boolean", "顯示或朗讀偏好格式有誤");
     }
     requiredBackupField(book.homeView == null || ["scenes", "library", "scriptures"].includes(book.homeView), "首頁偏好格式有誤");
