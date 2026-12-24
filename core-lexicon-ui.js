@@ -54,7 +54,9 @@ function coreLabel(lang) {return baseLanguages[lang]?.native||lang;}
 function coreCell(entry,lang) {
     const cell=node("span","core-cell");
     cell.lang=baseLanguages[lang].locale;
-    cell.append(node("span","core-term",entry.terms[lang]));
+    const term=entry.terms[lang];
+    const compact=Array.from(term).length>=(lang==="es"||lang==="en"?9:5);
+    cell.append(node("span","core-term"+(compact?" core-term-long":""),term));
     if(lang==="ja"&&entry.kana) cell.append(node("small","core-kana",entry.kana));
     return cell;
 }

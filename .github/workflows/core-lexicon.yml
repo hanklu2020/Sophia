@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -35,3 +37,8 @@ jobs:
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/sophia-core-http.log 2>&1 &
           node tests/core-ui.test.cjs
+      - name: Verify real old-release upgrade without losing data
+        run: |
+          mkdir -p /tmp/sophia-033
+          git archive def567a454d1e0bcce476df9e5557817fa5fe9da | tar -x -C /tmp/sophia-033
+          SOPHIA_BASELINE=/tmp/sophia-033 node tests/core-upgrade.test.cjs

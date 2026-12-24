@@ -652,3 +652,8 @@ body { height: var(--sophia-height, 100dvh); }
 .core-uncertainty { display: flex; gap: 6px; align-items: center; }
 .core-uncertainty .hint { flex: 1; }
 .core-uncertainty .text-button { font-size: 12px; flex: none; }
+
+/* Keep each term on a single line in dense portrait grids. Longer translations retain full spelling. */
+.core-overview-group .core-term, .core-compare-word .core-term { max-width: none; white-space: nowrap; }
+.core-overview-group .core-term-long, .core-compare-word .core-term-long { font-size: .78em; }
+.core-overview-group .core-kana, .core-compare-word .core-kana { white-space: nowrap; font-size: .56em; }
