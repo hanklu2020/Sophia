@@ -3,7 +3,7 @@
 const {chromium}=require("playwright"), assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const baseline=process.env.SOPHIA_BASELINE;
-if(!baseline)throw Error("SOPHIA_BASELINE must point at the unpacked 0.3.3 source");
+if(!baseline)throw Error("SOPHIA_BASELINE must point at the unpacked old release source");
 let root=path.resolve(baseline);
 const mime={".html":"text/html",".css":"text/css",".js":"text/javascript",".json":"application/json",".webmanifest":"application/manifest+json",".png":"image/png"};
 const server=http.createServer((req,res)=>{
@@ -16,13 +16,13 @@ const server=http.createServer((req,res)=>{
 (async()=>{
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const url="http://127.0.0.1:"+server.address().port+"/";
-  const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox"]});
   try{
     const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     let page=await ctx.newPage();
     await page.goto(url);
     await page.waitForFunction(()=>typeof state!=="undefined"&&state!=null);
-    assert.equal(await page.locator("meta[name=sophia-version]").getAttribute("content"),"0.3.3");
+    assert.equal(await page.locator("meta[name=sophia-version]").getAttribute("content"),process.env.SOPHIA_BASELINE_VERSION||"0.3.3");
     const before=await page.evaluate(async()=>{
       const card={id:"upgrade-fixture",context:"Synthetic existing sentence",favorite:true,versions:[makeVersion("en","I went to work."),makeVersion("ja","行きました。",{ruby:[{start:0,end:1,reading:"い"}]})]};
       state.cards.unshift(card);state.layout.unshift(card.id);
@@ -38,7 +38,7 @@ const server=http.createServer((req,res)=>{
     page=await ctx.newPage();
     await page.goto(url);
     await page.waitForFunction(()=>typeof core100!=="undefined"&&typeof state!=="undefined"&&state!=null);
-    assert.equal(await page.locator("meta[name=sophia-version]").getAttribute("content"),"0.4.0");
+    assert.equal(await page.locator("meta[name=sophia-version]").getAttribute("content"),"0.4.1");
     assert.equal(await page.evaluate(()=>JSON.stringify(makeFullBackup(state))),before);
     assert.equal(await page.evaluate(()=>state.cards.find(c=>c.id==="upgrade-fixture").favorite),true);
     await page.getByRole("button",{name:"核心詞彙 100",exact:true}).click();
@@ -47,6 +47,6 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>saveQueue);
     const after=await page.evaluate(()=>{let b=makeFullBackup(state);delete b.book.coreWordMarks;return JSON.stringify(b);});
     assert.equal(after,before);
-    console.log("PASS actual 0.3.3 -> 0.4.0 upgrade on same origin; full backup, favorite, Japanese ruby, scripture and preferences preserved");
+    console.log("PASS actual previous-release -> 0.4.1 upgrade on same origin; full backup, favorite, Japanese ruby, scripture and preferences preserved");
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);server.close();process.exit(1)});

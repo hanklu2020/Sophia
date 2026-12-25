@@ -1,0 +1,30 @@
+name: Reading Library cold restart
+on:
+  pull_request:
+    paths:
+      - 'reading-*.js'
+      - 'scripture-*.js'
+      - 'scriptures.js'
+      - 'sw.js'
+      - 'index.html'
+      - 'tests/reading-restart.test.cjs'
+      - '.github/workflows/reading-library.yml'
+permissions:
+  contents: read
+jobs:
+  reading-restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Import source books, close browser, reopen offline
+        run: |
+          mkdir -p /tmp/sophia-www
+          ln -s "$PWD" /tmp/sophia-www/Sophia
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/sophia-www >/tmp/sophia-http.log 2>&1 &
+          node tests/reading-restart.test.cjs

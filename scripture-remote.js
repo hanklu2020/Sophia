@@ -3,6 +3,7 @@
 const scriptureAPI = "https://www.churchofjesuschrist.org/study/api/v3/language-pages/type/content";
 const scriptureOnlineIndex = {
     ...mormonChapterIndex,
+    ...Object.fromEntries(readingStories.map(book=>[storyPath(book),book.pages])),
     "/general-conference/2023/04/47nelson": ["p24","p28"]
 };
 
@@ -31,7 +32,23 @@ function scriptureTextFromSource(paragraph) {
     return {text,ruby:valid};
 }
 
-async function loadScriptureDocument(path, signal) {
+async function loadScriptureDocument(path, signal, languages=scriptureLanguages.map(([lang])=>lang), progress=()=>{}) {
+    const story=storyForPath(path);
+    if(story||Object.hasOwn(mormonChapterIndex,path)) {
+        const chapter={path,units:Object.fromEntries(Array.from({length:scriptureOnlineIndex[path]},(_,i)=>["p"+(i+1),{}])),errors:{},credits:{}};
+        // Large EPUBs run sequentially to avoid memory spikes on phones.
+        for(const lang of languages){
+            if(signal.aborted)break;
+            try{
+                const data=story?await loadStoryText(story,lang):await localMormonChapter(path,lang);
+                const rows=story?data.pages:data;
+                if(story)chapter.credits[lang]=data.credits;
+                rows.forEach((row,i)=>chapter.units["p"+(i+1)][lang]=row);
+            }catch(error){chapter.errors[lang]=error.message||"下載失敗";}
+            if(!signal.aborted)progress(chapter);
+        }
+        return chapter;
+    }
     const expected = scriptureOnlineIndex[path];
     if (!expected) throw new Error("此章尚未開放連線載入。");
     const spans = Array.isArray(expected) ? expected : Array.from({length:expected},(_,i) => "p" + (i+1));

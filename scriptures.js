@@ -39,6 +39,8 @@ function orderedScriptureLanguages() {
 }
 
 function officialStudyURL(path, lang, span) {
+    const story=storyForPath(path);
+    if(story)return storySource(story,lang)+(span?"#text"+String(Number(span.split(/[-,]/)[0].slice(1))+1).padStart(2,"0"):"");
     const url = new URL("https://www.churchofjesuschrist.org/study" + path);
     url.searchParams.set("lang", lang);
     if (span) {
@@ -50,6 +52,7 @@ function officialStudyURL(path, lang, span) {
 
 function scriptureKind(path) {
     if (typeof path !== "string") return null;
+    if(storyForPath(path))return "verse";
     if (/^\/scriptures\/(ot|nt|bofm|dc-testament|pgp)\/[a-z0-9][a-z0-9-]{0,60}\/[1-9]\d{0,3}$/.test(path)) return "verse";
     if (/^\/general-conference\/\d{4}\/(04|10)\/[a-z0-9][a-z0-9-]{0,100}$/.test(path)) return "talk";
     return null;
@@ -90,7 +93,7 @@ function parseOfficialPassage(input) {
     let path = (official ? url.pathname.slice(6) : url.pathname).toLowerCase().replace(/\/$/, "");
     const oldVerse = /^(\/scriptures\/[^/]+\/[^/]+\/\d+)\.(\d+)(?:-(\d+))?$/.exec(path);
     if (oldVerse) path = oldVerse[1];
-    if (!scriptureKind(path)) throw new Error("請貼上經典章節或總會大會演講的連結。");
+    if (!scriptureKind(path)||storyForPath(path)) throw new Error("請貼上經典章節或總會大會演講的連結。");
     const fragment = url.hash.slice(1);
     const raw = url.searchParams.get("id") ?? (oldVerse ? "p" + oldVerse[2] + (oldVerse[3] ? "-p" + oldVerse[3] : "") :
         /^p[1-9]\d{0,3}$/.test(fragment) ? fragment : "");
@@ -102,6 +105,8 @@ function parseOfficialPassage(input) {
 }
 
 function scriptureTitle(path, span = "") {
+    const story=storyForPath(path);
+    if(story)return {title:story.title+(span?" · 第 "+span.replace(/p/g,"")+" 頁":""),context:"Global Storybooks"};
     const example = scriptureExamples.find(item => item.path === path && item.span === span);
     if (example) return example;
     const knownTalk = scriptureExamples.find(item => item.path === path && scriptureKind(path) === "talk");
@@ -177,6 +182,7 @@ function validateScriptureShelf(shelf) {
     if (shelf == null) return true;
     if (!isRecord(shelf) || !Array.isArray(shelf.entries) || !Array.isArray(shelf.visible) ||
         !shelf.visible.every(isScriptureLanguage) || new Set(shelf.visible).size !== shelf.visible.length) return false;
+    if (shelf.storyPictures != null && typeof shelf.storyPictures !== "boolean") return false;
     if (shelf.rubies != null && typeof shelf.rubies !== "boolean") return false;
     if (shelf.corrections != null) {
         if (!isRecord(shelf.corrections)) return false;
@@ -603,14 +609,18 @@ function clearScriptureLoad() {
     scriptureLoadError = "";
 }
 
-async function requestScripture(path, apply) {
+async function requestScripture(path, apply, allLanguages=false) {
+    scriptureRequest?.abort();
     const controller = new AbortController();
     scriptureRequest = controller;
     scriptureLoadError = "";
     render();
-    const timer = setTimeout(() => controller.abort(),15000);
+    const timer = setTimeout(() => controller.abort(), Object.hasOwn(mormonChapterIndex,path)||storyForPath(path)? 1000000 : 15000);
     try {
-        const chapter = await loadScriptureDocument(path,controller.signal);
+        const languages=allLanguages?scriptureLanguages.map(([lang])=>lang):getScriptureShelf().visible;
+        const chapter = await loadScriptureDocument(path,controller.signal,languages,partial=>{
+            if(scriptureRequest===controller && scriptureBrowsePath===path){scriptureActiveChapter=partial;render();}
+        });
         if (scriptureRequest !== controller) return false;
         await apply(chapter);
         return true;
@@ -647,7 +657,7 @@ async function hydrateScriptureBookmark(id) {
         if (scriptureOpenId !== id || !saved) return;
         const updated = attachScriptureSnapshots(saved,chapter);
         await commitScriptureShelf({...shelf,entries:shelf.entries.map(entry => entry.id === id ? updated : entry)});
-    });
+    },true);
 }
 
 async function openScriptureReader(path, span, bookmarkId = null) {
@@ -657,6 +667,11 @@ async function openScriptureReader(path, span, bookmarkId = null) {
     scriptureOpenId = null;
     scriptureLanguagesOpen = false;
     const opened = await requestScripture(path,chapter => {scriptureActiveChapter = chapter;});
+    if(opened && scriptureBrowsePath===path && !scriptureActiveChapter?.errors?.[getScriptureShelf().visible[0]]) {
+        const shelf=getScriptureShelf();
+        const recent={path,span:span||"p1",lang:shelf.visible[0]||"zho"};
+        try{await commitScriptureShelf({...shelf,recent});}catch{}
+    }
     if (opened && span && scriptureBrowsePath === path) {
         document.getElementById("reading-" + span.split(/[-,]/, 1)[0])?.scrollIntoView({block:"start"});
     }
@@ -675,7 +690,7 @@ function leaveScriptureReader(path) {
         return;
     }
     scriptureReading = true;
-    scriptureCatalogPage = path.split("/")[3];
+    scriptureCatalogPage = storyForPath(path)?null:path.split("/")[3];
     render();
     document.getElementById("chapter-" + path.split("/")[4])?.scrollIntoView({block:"nearest"});
 }
@@ -683,11 +698,11 @@ function leaveScriptureReader(path) {
 function renderScriptureCatalog(frame, panel, book) {
     const counts = mormonChapterVerseCounts[book];
     const title = counts ? mormonBooks[book] : scriptureCollections.bofm;
-    const back = button(counts ? "‹ 書卷" : "‹ 經文", "text-button", () => {
+    const back = button(counts ? "‹ 書卷" : "‹ 讀物", "text-button", () => {
         scriptureCatalogPage = counts ? "books" : null;
         render();
         if (counts) document.getElementById("book-" + book)?.scrollIntoView({block:"nearest"});
-    }, counts ? "返回摩爾門經書卷" : "返回經文瀏覽");
+    }, counts ? "返回摩爾門經書卷" : "返回讀物瀏覽");
     frame.append(put(node("header","practice-head gutter"),back,node("h1","",title)),panel);
     if (counts) {
         counts.forEach((count, index) => {
@@ -698,6 +713,7 @@ function renderScriptureCatalog(frame, panel, book) {
         });
         return;
     }
+    panel.append(readingDownloadControls(null));
     for (const [bookId, chapters] of Object.entries(mormonChapterVerseCounts)) {
         const row = scriptureRow(mormonBooks[bookId], chapters.length + " 章", () => {
             scriptureCatalogPage = bookId;
@@ -709,33 +725,12 @@ function renderScriptureCatalog(frame, panel, book) {
 }
 
 function browseScriptures(panel) {
-    const shelf = getScriptureShelf();
-    if (shelf.recent) {
-        const {title} = scriptureTitle(shelf.recent.path,shelf.recent.span);
-        const last = button("繼續閱讀 · " + title, "continue-scene", () => {
-            if (Object.hasOwn(mormonChapterIndex,shelf.recent.path)) {
-                openScriptureReader(shelf.recent.path,shelf.recent.span);
-            } else shareScriptureLink(shelf.recent);
-        });
-        panel.append(last);
+    const shelf=getScriptureShelf();
+    if(shelf.recent && (Object.hasOwn(mormonChapterIndex,shelf.recent.path)||storyForPath(shelf.recent.path))){
+        const {title}=scriptureTitle(shelf.recent.path,shelf.recent.span);
+        panel.append(button("繼續閱讀 · "+title,"continue-scene",()=>openScriptureReader(shelf.recent.path,shelf.recent.span)));
     }
-    panel.append(scriptureRow(scriptureCollections.bofm,
-        Object.keys(mormonChapterVerseCounts).length + " 卷 · " + mormonChapterPaths.length + " 章 · 五語", () => {
-            scriptureCatalogPage = "books";
-            render();
-        }));
-    const lang = shelf.visible[0] || "zho";
-    const groups = [
-        ["舊約和新約","/scriptures"], ["教義和聖約","/scriptures/dc-testament"],
-        ["無價珍珠","/scriptures/pgp"], ["總會大會","/general-conference"]
-    ];
-    const official = put(node("section","scenes-group"),node("h2","","官方連結"));
-    for (const [title,path] of groups) {
-        official.append(scriptureRow(title, "", () => shareScriptureLink({path,lang}, title)));
-    }
-    scriptureExamples.filter(({path}) => scriptureKind(path) === "talk").forEach(({path,span,title,context}) =>
-        official.append(scriptureRow(title,context,() => shareScriptureLink({path,span,lang},title))));
-    panel.append(official);
+    panel.append(readingBookShelf());
 }
 
 function renderScriptureLibrary(panel) {
@@ -755,6 +750,7 @@ function renderScriptureLibrary(panel) {
 }
 
 function scriptureDisplayMenu(shelf, canShowRuby, chapterUnits, hasText = Boolean(chapterUnits)) {
+    const story=storyForPath(scriptureBrowsePath);
     const toggle = button("語言 · " + shelf.visible.length + " ▾", "pill scripture-language-toggle", () => {
         scriptureLanguagesOpen = !scriptureLanguagesOpen;
         render();
@@ -772,14 +768,21 @@ function scriptureDisplayMenu(shelf, canShowRuby, chapterUnits, hasText = Boolea
         ruby.setAttribute("aria-pressed",String(shelf.rubies !== false));
         row.append(ruby);
     }
+    if(story){
+        const pictures=button("插畫","pill",async()=>{
+            const current=getScriptureShelf();
+            try{await commitScriptureShelf({...current,storyPictures:current.storyPictures===false});render();}catch(error){toast(error.message);}
+        });
+        pictures.setAttribute("aria-pressed",String(shelf.storyPictures!==false));row.append(pictures);
+    }
     if (chapterUnits) {
         const jump = node("select","scripture-jump");
-        jump.setAttribute("aria-label","跳到經節");
-        const label = node("option","","跳到經節");
+        jump.setAttribute("aria-label",story?"跳到頁面":"跳到經節");
+        const label = node("option","",story?"跳到頁面":"跳到經節");
         label.value = "";
         jump.append(label);
         for (const anchor of chapterUnits) {
-            const option = node("option","","第 " + anchor.slice(1) + " 節");
+            const option = node("option","","第 " + anchor.slice(1) + (story?" 頁":" 節"));
             option.value = anchor;
             jump.append(option);
         }
@@ -804,6 +807,7 @@ function scriptureDisplayMenu(shelf, canShowRuby, chapterUnits, hasText = Boolea
             try {
                 await commitScriptureShelf({...current,visible});
                 render();
+                if(scriptureBrowsePath){const path=scriptureBrowsePath;requestScripture(path,chapter=>{scriptureActiveChapter=chapter;});}
                 app.querySelector("#scripture-language-options input[value=\"" + code + "\"]")?.focus();
             } catch (error) { check.checked = !check.checked; toast(error.message); }
         });
@@ -829,25 +833,29 @@ function scriptureTextBlock([,name,locale,language], location, version, prefs, a
 
 function renderScriptureReader(frame,panel,path,shelf) {
     const {title,context} = scriptureTitle(path);
+    const story=storyForPath(path);
     const units = scriptureActiveChapter?.path === path ? Object.keys(scriptureActiveChapter.units) : null;
     frame.append(put(node("header","practice-head gutter"),
-        button(scriptureReaderBookmark ? "‹ 收藏" : "‹ 章節","text-button",() => leaveScriptureReader(path),
+        button(scriptureReaderBookmark ? "‹ 收藏" : story?"‹ 讀物":"‹ 章節","text-button",() => leaveScriptureReader(path),
             scriptureReaderBookmark ? "返回原收藏" : "返回章節目錄"),
         node("h1","",title)),scriptureDisplayMenu(shelf,true,units),panel);
     if (context) panel.append(node("p","scripture-citation",context));
+    if(story)panel.append(readingDownloadControls(story),storyCredits(story,scriptureActiveChapter));
     if (!units) {
-        const status = node("p","hint",scriptureRequest ? "正在載入五語正文…" : scriptureLoadError || "請連線後載入正文。");
+        const status = node("p","hint",scriptureRequest ? "正在讀取本機或匯入正文…" : scriptureLoadError || "請連線後載入正文。");
         status.setAttribute("role","status");
         panel.append(put(node("div","scripture-network-status"),status,
             !scriptureRequest && button("再試一次","pill",() => openScriptureReader(path,null,scriptureReaderBookmark))));
         return;
     }
     const selected = orderedScriptureLanguages().filter(([lang]) => shelf.visible.includes(lang));
+    const failed=selected.filter(([lang])=>scriptureActiveChapter?.errors?.[lang]);
+    if(scriptureRequest||failed.length){panel.append(put(node("div","scripture-network-status"),node("p","hint",scriptureRequest?"正在匯入尚未取得的語言…":failed.map(([lang,name])=>name+"："+scriptureActiveChapter.errors[lang]).join("；")),!scriptureRequest&&button("重試未完成語言","pill",()=>requestScripture(path,chapter=>{scriptureActiveChapter=chapter;}))));}
     if (!selected.length) panel.append(node("p","hint","從上方「語言」選擇要閱讀的版本。"));
     for (const span of units) {
         const section = node("section","scripture-unit");
         section.id = "reading-" + span;
-        const label = "第 " + span.slice(1) + " 節";
+        const label = "第 " + span.slice(1) + (story?" 頁":" 節");
         const ref = {path,span,lang:selected[0]?.[0] || "zho"};
         const id = targetScriptureId(shelf,ref);
         const saved = shelf.entries.find(entry => entry.id === id);
@@ -855,17 +863,20 @@ function renderScriptureReader(frame,panel,path,shelf) {
             (saved ? "取消收藏" : "收藏") + label);
         bookmark.setAttribute("aria-pressed",String(Boolean(saved)));
         section.append(put(node("header","scripture-unit-heading"),node("h2","",label),bookmark));
+        if(story&&shelf.storyPictures!==false)section.append(storyPicture(story,Number(span.slice(1))));
         for (const row of selected) {
             const [lang] = row;
             const location = {path,span,lang};
             const variant = saved?.variants[lang];
             const original = activeScripture(path,span,lang);
             const version = scripturePassageVersion(location,variant?.span === span ? variant : null,shelf);
-            const status = version.text === original.text ? null : "個人修正";
+            if(!version)continue;
+            const status = original && version.text !== original.text ? "個人修正" : null;
             section.append(scriptureTextBlock(row,location,version,shelf,null,status));
         }
         panel.append(section);
     }
+    if(story)return;
     const chapterIndex = mormonChapterPaths.indexOf(path);
     const navigation = node("nav","scripture-chapter-nav");
     navigation.setAttribute("aria-label","切換章節");
@@ -884,7 +895,7 @@ function renderScriptureCard(frame, panel, item, shelf) {
     const selected = ordered.filter(([lang]) => shelf.visible.includes(lang));
     const hasText = selected.some(([lang]) => scripturePassageVersion(scriptureSource(item,lang),item.variants[lang],shelf));
     frame.append(put(node("header","practice-head gutter"),
-        button("‹ 收藏","text-button",() => {clearScriptureLoad(); scriptureOpenId = null; scriptureLanguagesOpen = false; render();},"返回經文收藏"),
+        button("‹ 收藏","text-button",() => {clearScriptureLoad(); scriptureOpenId = null; scriptureLanguagesOpen = false; render();},"返回讀物收藏"),
         node("h1","",title),
         button("★","icon scripture-bookmark scripture-remove",() => removeScriptureBookmark(item.id),"移除收藏")),
         scriptureDisplayMenu(shelf,Boolean(item.variants.jpn?.snapshot?.ruby?.length),null,hasText),panel);
@@ -914,8 +925,8 @@ function renderScriptureCard(frame, panel, item, shelf) {
     if (!Object.values(item.variants).some(variant => variant.snapshot) && !canHydrateScripture(item)) {
         footer.append(button("個人摘錄","text-button",() => editScriptureText(item,"個人摘錄")));
     }
-    if (Object.hasOwn(mormonChapterIndex,item.path)) {
-        footer.append(button("開啟整章","pill",() => openScriptureReader(item.path,item.variants[item.origin].span,item.id)));
+    if (Object.hasOwn(mormonChapterIndex,item.path)||storyForPath(item.path)) {
+        footer.append(button(storyForPath(item.path)?"開啟讀物":"開啟整章","pill",() => openScriptureReader(item.path,item.variants[item.origin].span,item.id)));
     }
     const sources = put(node("details","scripture-sources"),node("summary","","官方來源"));
     for (const [lang,name] of selected.length ? selected : ordered) {
@@ -926,7 +937,7 @@ function renderScriptureCard(frame, panel, item, shelf) {
             button(name,"text-button",() => shareScriptureLink(location),name + "官方來源"),
             node("span","hint",verified ? "位置已核對" : isTalk ? "段落待核對" : "經節位置")));
     }
-    footer.append(sources);
+    footer.append(storyForPath(item.path)?storyCredits(storyForPath(item.path),scriptureActiveChapter):sources);
     panel.append(footer);
 }
 
