@@ -98,18 +98,28 @@ async function koreanCandidates(surface){
     const out=new Set([surface]);let warning="";
     try{
         const t=await koEngine();
-        const tokens=t.tokenize(surface);
+        const tokens=t.tokenize(surface),parts=[];
         for(const raw of tokens){
             const d=raw.details||[],pos=d[0]||"",word=raw.text||raw.surface||"";
-            // ko-dic supplies an expression for inflected forms, not a direct lemma.
-            const pieces=String(d[7]||"").split("+").map(p=>p.split("/"));
-            for(const [w,p] of [[word,pos],...pieces]){
-                if(!w||!p)continue;
-                if(/^(VV|VA|VX|XSV|XSA)$/.test(p))out.add(w.endsWith("다")?w:w+"다");
-                else if(/^(NNG|NNP|NNB|NP|NR|MAG|MAJ|MM|IC)$/.test(p))out.add(w);
+            // ko-dic's inflection expression is preferred to the conjugated surface.
+            const pieces=String(d[7]||"").split("+").map(p=>p.split("/")).filter(([w,p])=>w&&p);
+            parts.push(...(pieces.length?pieces:[[word,pos]]));
+        }
+        const stem=w=>w.endsWith("다")?w:w+"다";
+        // Candidate compounds span token boundaries, not just one token's expression.
+        // Only registered bilingual dictionary headwords will be returned by lookup.
+        for(let i=0;i<parts.length-1;i++){
+            const [w,p]=parts[i], [v,q]=parts[i+1];
+            if(/^NN/.test(p)&&/^XS[VA]$/.test(q))out.add(stem(w+v));
+            if(i+2<parts.length&&/^(VV|VA|VX)$/.test(p)&&q==="EC"&&/^(아|어|여|게|지)$/.test(v)){
+                const [h,hp]=parts[i+2];
+                if(/^(VV|VA|VX)$/.test(hp))out.add(stem(w+v+h));
             }
-            // Noun + verbalizing suffix (e.g. 좋아하다) may be a registered lemma.
-            for(let i=0;i<pieces.length-1;i++)if(/^NN/.test(pieces[i][1]||"")&&/^XS[VA]$/.test(pieces[i+1][1]||""))out.add(pieces[i][0]+pieces[i+1][0]+"다");
+        }
+        for(const [w,p] of parts){
+            if(!w||!p)continue;
+            if(/^(VV|VA|VX|XSV|XSA)$/.test(p))out.add(stem(w));
+            else if(/^(NNG|NNP|NNB|NP|NR|MAG|MAJ|MM|IC)$/.test(p))out.add(w);
         }
     }catch{warning="韓文形態引擎尚未可用；目前只查詢原文及字典已收錄的詞形。";}
     return {keys:[...out],warning};
