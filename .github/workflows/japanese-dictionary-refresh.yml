@@ -7,6 +7,9 @@ on:
     branches: ['verify/japanese-engine-042']
     paths:
       - '.github/workflows/japanese-dictionary-refresh.yml'
+      - 'japanese-worker.js'
+      - 'offline-assets.js'
+      - 'tests/japanese-update.test.cjs'
 permissions:
   contents: read
 concurrency:

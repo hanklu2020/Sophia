@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'japanese-*.js'
+      - 'offline-assets.js'
       - 'japanese-assets/**'
       - 'tools/build-japanese-assets.py'
       - 'tests/japanese-*.cjs'

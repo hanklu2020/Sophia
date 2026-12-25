@@ -1,13 +1,14 @@
 "use strict";
+importScripts("offline-assets.js");
 // The only analyzer. All article text stays on this device.
 const VERSION="kuromoji-0.1.2-r3", ROOT=new URL("japanese-assets/",self.location.href);
-const ASSET_CACHE="sophia-japanese-assets-v1";
+
 const dicFiles=["base","cc","check","tid","tid_map","tid_pos","unk","unk_char","unk_compat","unk_invoke","unk_map","unk_pos"].map(x=>"kuromoji-0.1.2/dict/"+x+".dat.gz");
 const engineFiles=["kuromoji-0.1.2/kuromoji.js",...dicFiles];
 const LOCAL_DICT=new URL("jmdict/",ROOT).href;
 const UPDATE_DICT="https://raw.githubusercontent.com/hanklu2020/Sophia/dictionary-data/japanese-assets/jmdict/";
 const POINTER="jmdict-active-v2", CHECK_INTERVAL=24*60*60*1000;
-const DICT_PREFIX="sophia-jmdict-v2-";
+const DICT_PREFIX="dict/v2/";
 let engine,manifest,installing,dbPromise;
 let checkedAt=0;
 const shards=new Map();
@@ -15,9 +16,12 @@ const hira=s=>String(s||"").replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCo
 const han=/[\p{Script=Han}々〆]/u;
 function keyHash(s){let h=0;for(let i=0;i<s.length;i++)h=(Math.imul(h,31)+s.charCodeAt(i))>>>0;return h%64;}
 async function asset(path){
-    const url=new URL(path,ROOT),cache=await caches.open(ASSET_CACHE);
-    let r=await cache.match(url);
-    if(!r){r=await fetch(url,{cache:"no-cache"});if(!r.ok)throw Error("日文字典尚未下載："+path);await cache.put(url,r.clone());}
+    const url=new URL(path,ROOT),key="engine/"+url.href;
+    const saved=await sophiaOfflineAssets.get(key);
+    if(saved)return sophiaOfflineAssets.response(saved);
+    const r=await caches.match(url).catch(()=>null)||await fetch(url,{cache:"no-cache"});
+    if(!r.ok)throw Error("日文字典尚未下載："+path);
+    await sophiaOfflineAssets.saveResponse(key,r.clone());
     return r;
 }
 async function analyzer(){
@@ -123,22 +127,20 @@ async function dictionaryManifest(){
     return manifest;
 }
 async function verifiedDictionaryFile(m,f,allowNetwork=true){
-    const cache=await caches.open(DICT_PREFIX+m.version),url=new URL(f.name,m.base);
-    // The cache key is independent of the download host, but the cache name is content-addressed.
-    const key=new URL(f.name,LOCAL_DICT);
+    const url=new URL(f.name,m.base),key=DICT_PREFIX+m.version+"/"+f.name;
     for(let attempt=0;attempt<2;attempt++){
-        const cached=await cache.match(key);
+        const cached=await sophiaOfflineAssets.get(key);
         if(cached){
-            const buf=await cached.arrayBuffer();
+            const buf=cached.body;
             if(buf.byteLength===f.bytes&&await sha256(buf)===f.sha256)return buf;
-            await cache.delete(key);
+            await sophiaOfflineAssets.remove(key);
         }
         if(!allowNetwork)throw Error("本機字典檔案不完整。");
         const r=await fetch(url,{cache:"no-store"});
         if(!r.ok)throw Error("字典下載未完成。");
         const buf=await r.arrayBuffer();
         if(buf.byteLength===f.bytes&&await sha256(buf)===f.sha256){
-            await cache.put(key,new Response(buf,{headers:{"Content-Type":"application/gzip"}}));
+            await sophiaOfflineAssets.put(key,{body:buf,type:"application/gzip"});
             return buf;
         }
     }
@@ -155,8 +157,8 @@ async function commitDictionary(m,previous,when){
     await db("readwrite",s=>s.put({active:m,previous,checkedAt:when},POINTER));
     manifest=Promise.resolve(m);checkedAt=when;
     // Keep both current and last good version; no article or user database is touched.
-    const keep=new Set([DICT_PREFIX+m.version,previous&&DICT_PREFIX+previous.version]);
-    try{for(const name of await caches.keys())if(name.startsWith(DICT_PREFIX)&&!keep.has(name))await caches.delete(name);}catch{}
+    const keep=[DICT_PREFIX+m.version+"/",previous&&DICT_PREFIX+previous.version+"/"].filter(Boolean);
+    try{for(const key of await sophiaOfflineAssets.keys(DICT_PREFIX))if(!keep.some(prefix=>key.startsWith(prefix)))await sophiaOfflineAssets.remove(key);}catch{}
 }
 async function installDictionary(notify,force=false){
     if(installing)return installing;
@@ -168,8 +170,7 @@ async function installDictionary(notify,force=false){
             p={active:m,previous:null,checkedAt:0};
         }else{
             // A pointer is committed only for complete files. Repair any later eviction before claiming offline readiness.
-            const cache=await caches.open(DICT_PREFIX+p.active.version);
-            const keys=await cache.keys();
+            const keys=await sophiaOfflineAssets.keys(DICT_PREFIX+p.active.version+"/");
             if(keys.length!==64)await cacheComplete(p.active,notify);
             m=p.active;
         }

@@ -40,8 +40,12 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),os=require("nod
   const next=await page.evaluate(()=>japaneseRequest("install",{force:true}));
   assert.equal(next.updated,true);assert.notEqual(next.version,old.version);
   assert.deepEqual(await page.evaluate(t=>japaneseRequest("lookup",t),token),before.lookup);
-  const names=await page.evaluate(()=>caches.keys());
-  assert.ok(names.includes("sophia-jmdict-v2-"+old.version));assert.ok(names.includes("sophia-jmdict-v2-"+next.version));
+  const names=await page.evaluate(async()=>{
+    const db=await new Promise((resolve,reject)=>{const r=indexedDB.open("sophia-offline-assets",1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+    return new Promise((resolve,reject)=>{const r=db.transaction("files","readonly").objectStore("files").getAllKeys();r.onsuccess=()=>{db.close();resolve(r.result);};r.onerror=()=>reject(r.error);});
+  });
+  assert.equal(names.filter(n=>n.startsWith("dict/v2/"+old.version+"/")).length,64);
+  assert.equal(names.filter(n=>n.startsWith("dict/v2/"+next.version+"/")).length,64);
   assert.equal(await page.evaluate(()=>JSON.stringify(makeFullBackup(state))),before.backup);
   await context.close();context=undefined;
   context=await chromium.launchPersistentContext(profile,options);
