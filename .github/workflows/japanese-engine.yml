@@ -7,13 +7,14 @@ on:
       - 'japanese-*.js'
       - 'japanese-assets/**'
       - 'tools/build-japanese-assets.py'
-      - 'tests/japanese-engine.test.cjs'
+      - 'tests/japanese-*.cjs'
       - 'core-lexicon-ui.js'
       - 'scriptures.js'
       - 'app.js'
       - 'sw.js'
       - 'index.html'
       - '.github/workflows/japanese-engine.yml'
+      - '.github/workflows/japanese-dictionary-refresh.yml'
 permissions:
   contents: read
 jobs:
@@ -27,43 +28,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save kuromoji@0.1.2 playwright@1.55.0
+      - run: npm install --no-save playwright@1.55.0
       - run: npx playwright install --with-deps chromium
-      - name: Build licensed dictionary files from official source
-        run: python3 tools/build-japanese-assets.py
-      - name: Browser and cold restart acceptance
+      - name: Verify committed dictionaries, update transaction and cold restart
         run: |
           mkdir -p /tmp/sophia-www
           ln -s "$PWD" /tmp/sophia-www/Sophia
           python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/sophia-www >/tmp/sophia-ja-http.log 2>&1 &
           node tests/japanese-engine.test.cjs
+          node tests/japanese-update.test.cjs
           node tests/core-lexicon.test.cjs
           mkdir -p /tmp/sophia-041
           git archive 7b2b6d6aaa54deb29b3e8fcdd82059032538efb4 | tar -x -C /tmp/sophia-041
-          SOPHIA_BASELINE=/tmp/sophia-041 SOPHIA_BASELINE_VERSION=0.4.1 node tests/core-upgrade.test.cjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sophia-japanese-assets-042
-          path: japanese-assets/
-          retention-days: 14
-  stage-offline-assets:
-    # Only stage the public, licensed dictionaries on the isolated branch; never touch main or Pages.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/verify/japanese-engine-042'
-    needs: verify
+          SOPHIA_BASELINE=/tmp/sophia-041 SOPHIA_BASELINE_VERSION=0.4.1 SOPHIA_ROLLBACK=1 node tests/core-upgrade.test.cjs
+  webkit:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: sophia-japanese-assets-042
-          path: japanese-assets/
-      - name: Commit the verified assets on the same isolated branch
+          node-version: '22'
+      - run: npm install --no-save playwright@1.55.0
+      - run: npx playwright install --with-deps webkit
+      - name: WebKit mobile viewport offline cold restart
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add japanese-assets/
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m 'Stage verified Japanese offline dictionaries'
-          git push origin HEAD:refs/heads/verify/japanese-engine-042
+          mkdir -p /tmp/sophia-www
+          ln -s "$PWD" /tmp/sophia-www/Sophia
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/sophia-www >/tmp/sophia-ja-http.log 2>&1 &
+          SOPHIA_BROWSER=webkit node tests/japanese-engine.test.cjs

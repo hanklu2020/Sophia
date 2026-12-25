@@ -111,8 +111,8 @@ function japaneseOpenWord(token,source){
             }
             const info=node("p","hint","正在準備完整離線字典…");
             results.append(info);
-            japaneseRequest("install",null,p=>{if(info.isConnected)info.textContent="下載離線字典："+p.done+"/"+p.total;}).then(()=>{
-                if(info.isConnected)info.textContent="完整字典已儲存在本機。";
+            japaneseRequest("install",null,p=>{if(info.isConnected)info.textContent="下載離線字典："+p.done+"/"+p.total;}).then(result=>{
+                if(info.isConnected)info.textContent=result.deferred?"完整離線字典已儲存；稍後再檢查新版。":result.updated?"字典已安全更新並儲存在本機。":"完整字典已儲存在本機。";
             }).catch(()=>{if(info.isConnected){info.textContent="完整字典尚未下載。";info.append(button("重試","pill",load));}});
         }catch(error){
             if(!body.isConnected)return;
@@ -121,4 +121,22 @@ function japaneseOpenWord(token,source){
         }
     }
     load();
+}
+
+function japaneseDictionarySettings(){
+    const body=sheet("日文字典（離線）");
+    const status=node("p","hint","首次連線下載，之後可離線使用。");
+    const prepare=button("下載／檢查更新","primary",async()=>{
+        prepare.disabled=true;
+        status.textContent="正在準備日文解析引擎…";
+        try{
+            navigator.storage?.persist?.().catch(()=>{});
+            const r=await japaneseRequest("prepare",{force:true},p=>{
+                if(status.isConnected)status.textContent="下載及校驗字典："+p.done+"/"+p.total;
+            });
+            if(status.isConnected)status.textContent="完整離線字典已儲存（"+r.keys.toLocaleString()+" 個查詢鍵）。"+(r.deferred?"目前無法檢查新版，已保留可用版本。":"");
+        }catch(error){if(status.isConnected)status.textContent=error.message+" 請連線後重試。";}
+        finally{prepare.disabled=false;}
+    });
+    body.append(status,prepare,node("p","hint","JMdict · EDRDG / Jim Breen · CC BY-SA 4.0；每月更新資料，更新失敗時保留可用版本。"));
 }

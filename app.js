@@ -623,6 +623,8 @@ async function settings() {
     await checkKey();
     const body = sheet("設定");
     body.append(
+        node("p","hint","Sophia "+document.querySelector('meta[name="sophia-version"]').content),
+        menuItem("日文字典（離線）",japaneseDictionarySettings),
         menuItem("資料管理",dataManagement),
         menuItem("找缺少語言的句卡",findMissingCards),
         menuItem("編排語言",languageOrder),

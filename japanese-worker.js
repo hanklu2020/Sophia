@@ -4,7 +4,12 @@ const VERSION="kuromoji-0.1.2-r3", ROOT=new URL("japanese-assets/",self.location
 const ASSET_CACHE="sophia-japanese-assets-v1";
 const dicFiles=["base","cc","check","tid","tid_map","tid_pos","unk","unk_char","unk_compat","unk_invoke","unk_map","unk_pos"].map(x=>"kuromoji-0.1.2/dict/"+x+".dat.gz");
 const engineFiles=["kuromoji-0.1.2/kuromoji.js",...dicFiles];
+const LOCAL_DICT=new URL("jmdict/",ROOT).href;
+const UPDATE_DICT="https://raw.githubusercontent.com/hanklu2020/Sophia/dictionary-data/japanese-assets/jmdict/";
+const POINTER="jmdict-active-v2", CHECK_INTERVAL=24*60*60*1000;
+const DICT_PREFIX="sophia-jmdict-v2-";
 let engine,manifest,installing,dbPromise;
+let checkedAt=0;
 const shards=new Map();
 const hira=s=>String(s||"").replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
 const han=/[\p{Script=Han}々〆]/u;
@@ -80,49 +85,131 @@ async function analyze(text){
     await db("readwrite",s=>s.put(data,key)).catch(()=>{});
     return data;
 }
+async function sha256(buf){
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buf)),b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function validateManifest(m,base){
+    if(!m||m.source!=="https://www.edrdg.org/pub/Nihongo/JMdict_e.gz"||m.license!=="CC BY-SA 4.0"||
+       !/^[0-9a-f]{64}$/.test(m.sha256)||!Number.isSafeInteger(m.keys)||m.keys<100000||
+       !Array.isArray(m.files)||m.files.length!==64||
+       m.files.some((f,i)=>f.name!==String(i).padStart(2,"0")+".json.gz"||!/^[0-9a-f]{64}$/.test(f.sha256)||
+           !Number.isSafeInteger(f.bytes)||f.bytes<1||f.bytes>5_000_000))throw Error("字典版本或檔案清單無效。");
+    const version=await sha256(new TextEncoder().encode(JSON.stringify(m.files.map(f=>[f.name,f.sha256,f.bytes]))));
+    return {...m,base,version};
+}
+async function fetchManifest(base){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+    let r;try{r=await fetch(new URL("manifest.json",base),{cache:"no-store",signal:controller.signal});}
+    finally{clearTimeout(timer);}
+    if(!r.ok)throw Error("尚未取得日文字典版本。");
+    return validateManifest(await r.json(),base);
+}
+async function activePointer(){
+    const p=await db("readonly",s=>s.get(POINTER)).catch(()=>null);
+    if(!p?.active)return null;
+    try{
+        const m=await validateManifest(p.active,p.active.base===UPDATE_DICT?UPDATE_DICT:LOCAL_DICT);
+        if(m.version!==p.active.version)return null;
+        checkedAt=Math.max(checkedAt,p.checkedAt||0);
+        return {...p,active:m};
+    }catch{return null;}
+}
 async function dictionaryManifest(){
-    if(!manifest)manifest=asset("jmdict/manifest.json").then(r=>r.json()).catch(e=>{manifest=null;throw e;});
+    if(!manifest)manifest=(async()=>{
+        const p=await activePointer();
+        if(p)return p.active;
+        return fetchManifest(LOCAL_DICT);
+    })().catch(e=>{manifest=null;throw e;});
     return manifest;
 }
-async function installDictionary(notify){
-    if(!installing)installing=(async()=>{
-        const m=await dictionaryManifest();
-        for(let i=0;i<m.files.length;i+=4){
-            await Promise.all(m.files.slice(i,i+4).map(verifiedDictionaryFile));
-            notify?.(Math.min(i+4,m.files.length),m.files.length);
+async function verifiedDictionaryFile(m,f,allowNetwork=true){
+    const cache=await caches.open(DICT_PREFIX+m.version),url=new URL(f.name,m.base);
+    // The cache key is independent of the download host, but the cache name is content-addressed.
+    const key=new URL(f.name,LOCAL_DICT);
+    for(let attempt=0;attempt<2;attempt++){
+        const cached=await cache.match(key);
+        if(cached){
+            const buf=await cached.arrayBuffer();
+            if(buf.byteLength===f.bytes&&await sha256(buf)===f.sha256)return buf;
+            await cache.delete(key);
         }
-        return {keys:m.keys,sha256:m.sha256};
-    })().catch(e=>{installing=null;throw e;});
+        if(!allowNetwork)throw Error("本機字典檔案不完整。");
+        const r=await fetch(url,{cache:"no-store"});
+        if(!r.ok)throw Error("字典下載未完成。");
+        const buf=await r.arrayBuffer();
+        if(buf.byteLength===f.bytes&&await sha256(buf)===f.sha256){
+            await cache.put(key,new Response(buf,{headers:{"Content-Type":"application/gzip"}}));
+            return buf;
+        }
+    }
+    throw Error("字典校驗失敗，保留上一個可用版本。");
+}
+async function cacheComplete(m,notify){
+    for(let i=0;i<m.files.length;i+=4){
+        await Promise.all(m.files.slice(i,i+4).map(f=>verifiedDictionaryFile(m,f)));
+        notify?.(Math.min(i+4,m.files.length),m.files.length);
+    }
+}
+async function commitDictionary(m,previous,when){
+    // The only publish point: all files have passed size and SHA-256 checks first.
+    await db("readwrite",s=>s.put({active:m,previous,checkedAt:when},POINTER));
+    manifest=Promise.resolve(m);checkedAt=when;
+    // Keep both current and last good version; no article or user database is touched.
+    const keep=new Set([DICT_PREFIX+m.version,previous&&DICT_PREFIX+previous.version]);
+    try{for(const name of await caches.keys())if(name.startsWith(DICT_PREFIX)&&!keep.has(name))await caches.delete(name);}catch{}
+}
+async function installDictionary(notify,force=false){
+    if(installing)return installing;
+    installing=(async()=>{
+        let p=await activePointer(),m=await dictionaryManifest();
+        if(!p){
+            await cacheComplete(m,notify);
+            await commitDictionary(m,null,0);
+            p={active:m,previous:null,checkedAt:0};
+        }else{
+            // A pointer is committed only for complete files. Repair any later eviction before claiming offline readiness.
+            const cache=await caches.open(DICT_PREFIX+p.active.version);
+            const keys=await cache.keys();
+            if(keys.length!==64)await cacheComplete(p.active,notify);
+            m=p.active;
+        }
+        if(!force&&Date.now()-Math.max(checkedAt,p.checkedAt||0)<CHECK_INTERVAL)
+            return {keys:m.keys,sha256:m.sha256,version:m.version,updated:false};
+        try{
+            const candidate=await fetchManifest(UPDATE_DICT);
+            if(candidate.version!==m.version){
+                await cacheComplete(candidate,notify);
+                await commitDictionary(candidate,m,Date.now());
+                return {keys:candidate.keys,sha256:candidate.sha256,version:candidate.version,updated:true};
+            }
+            await db("readwrite",s=>s.put({...p,active:m,checkedAt:Date.now()},POINTER));
+            checkedAt=Date.now();
+        }catch(error){
+            // A failed or interrupted refresh never changes the active pointer.
+            checkedAt=Date.now(); // throttle this session; next launch may retry.
+            return {keys:m.keys,sha256:m.sha256,version:m.version,updated:false,deferred:true};
+        }
+        return {keys:m.keys,sha256:m.sha256,version:m.version,updated:false};
+    })().finally(()=>{installing=null;});
     return installing;
 }
-async function verifiedDictionaryFile(f){
-    const path="jmdict/"+f.name;
-    for(let attempt=0;attempt<2;attempt++){
-        const r=await asset(path),buf=await r.arrayBuffer();
-        const actual=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buf)),b=>b.toString(16).padStart(2,"0")).join("");
-        if(actual===f.sha256)return buf;
-        await (await caches.open(ASSET_CACHE)).delete(new URL(path,ROOT));
-    }
-    throw Error("字典校驗失敗，請重新下載。");
-}
-async function readShard(key){
-    const id=keyHash(key);
-    if(!shards.has(id)){
-        const m=await dictionaryManifest(),f=m.files[id];
-        const buf=await verifiedDictionaryFile(f);
+async function readShard(key,m){
+    const id=keyHash(key),cacheKey=m.version+":"+id;
+    if(!shards.has(cacheKey)){
+        const f=m.files[id],buf=await verifiedDictionaryFile(m,f);
         const stream=new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
         const data=await new Response(stream).json();
-        shards.set(id,data);
+        shards.set(cacheKey,data);
         if(shards.size>6)shards.delete(shards.keys().next().value);
     }
-    return shards.get(id)[key]||[];
+    return shards.get(cacheKey)[key]||[];
 }
 async function lookup(token){
     // Match written form and dictionary form. Readings of conjugated forms are not dictionary-form readings.
     const keys=[...new Set([token.lemma,token.surface])].filter(Boolean);
-    const entries=new Map();
+    const entries=new Map(),m=await dictionaryManifest();
     for(const key of keys){
-        for(const [id,reads,senses,spellings] of await readShard(key)){
+        for(const [id,reads,senses,spellings] of await readShard(key,m)){
             if(entries.has(id))continue;
             const exact=token.lemma===token.surface&&token.reading;
             const matching=exact?senses.filter(s=>s[2].includes(token.reading)):senses;
@@ -137,7 +224,10 @@ self.onmessage=async ({data:{id,action,payload}})=>{
         let result;
         if(action==="analyze")result=await analyze(payload);
         else if(action==="lookup")result=await lookup(payload);
-        else if(action==="install")result=await installDictionary((done,total)=>self.postMessage({id,progress:{done,total}}));
+        else if(action==="install"||action==="prepare"){
+            if(action==="prepare")await analyzer();
+            result=await installDictionary((done,total)=>self.postMessage({id,progress:{done,total}}),payload?.force===true);
+        }
         else throw Error("未知操作");
         self.postMessage({id,result});
     }catch(e){self.postMessage({id,error:e?.message||String(e)});}

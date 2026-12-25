@@ -1,13 +1,14 @@
 "use strict";
-const {chromium}=require("playwright");
+const {chromium,webkit}=require("playwright");
+const webkitRun=process.env.SOPHIA_BROWSER==="webkit",browserType=webkitRun?webkit:chromium;
 const assert=require("node:assert/strict"),fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 (async()=>{
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),"sophia-ja-"));
- const options={headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox"],viewport:{width:390,height:844},isMobile:true,hasTouch:true};
+ const options={headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:webkitRun?[]:["--no-sandbox"],viewport:{width:390,height:844},isMobile:true,hasTouch:true};
  const url=process.env.SOPHIA_URL||"http://127.0.0.1:8765/Sophia/";
  let context;const errors=[];
  try{
-  context=await chromium.launchPersistentContext(profile,options);
+  context=await browserType.launchPersistentContext(profile,options);
   let page=context.pages()[0];page.on("pageerror",e=>errors.push(e.message));
   await page.goto(url);await page.waitForFunction(()=>typeof state!=="undefined"&&state);await page.evaluate(()=>navigator.serviceWorker.ready);
   await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
@@ -57,7 +58,7 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),os=require("nod
   console.log("PASS real reader toolbar toggles generated ruby in both directions");
   const finalBackup=await page.evaluate(()=>JSON.stringify(makeFullBackup(state)));
   await context.close();context=undefined;
-  context=await chromium.launchPersistentContext(profile,options);
+  context=await browserType.launchPersistentContext(profile,options);
   await context.setOffline(true);page=context.pages()[0];page.on("pageerror",e=>errors.push(e.message));
   await page.goto(url);await page.waitForFunction(()=>typeof state!=="undefined"&&state);
   assert.equal(await page.evaluate(()=>JSON.stringify(makeFullBackup(state))),finalBackup);
