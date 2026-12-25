@@ -64,28 +64,65 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - run: SOPHIA_LANG=es node tests/multilingual-browser.test.cjs
       - run: SOPHIA_LANG=es SOPHIA_BROWSER=webkit node tests/multilingual-browser.test.cjs
-  real-korean:
+  korean-source:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download current official Korean bilingual XML
+        run: python3 tools/fetch-korean-source.py /tmp/krdict
+      - name: Build and validate official dictionary
+        run: python3 tools/build-multilingual-assets.py ko /tmp/krdict/*.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: korean-official-dictionary
+          path: language-assets/ko/
+          retention-days: 7
+  korean-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save lindera-wasm-web-ko-dic@2.1.0 playwright@1.55.0
-      - run: node tools/prepare-korean-engine.mjs
+      - run: |
+          npm view lindera-wasm@6.0.0 version dist.integrity license
+          npm install --no-save lindera-wasm@6.0.0 playwright@1.55.0
+          ls -lah node_modules/lindera-wasm
+          grep -E 'loadDictionaryFromBytes|setDictionaryInstance|setMode' node_modules/lindera-wasm/*.d.ts
+      - name: Download matching Korean morphology dictionary from official release
+        run: |
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 20 --max-time 180 -o /tmp/ko-dic.zip https://github.com/lindera/lindera/releases/download/v6.0.0/lindera-ko-dic-6.0.0.zip
+          sha256sum /tmp/ko-dic.zip
+          unzip -l /tmp/ko-dic.zip
+          unzip -q /tmp/ko-dic.zip -d /tmp/ko-dic
+          node tools/prepare-korean-engine.mjs /tmp/ko-dic
       - run: npx playwright install --with-deps chromium webkit
-      - name: Real Korean WASM morphology (independent of dictionary download)
-        run: node tests/multilingual-korean-engine.test.cjs
-      - name: Download current official Korean bilingual XML
-        run: python3 tools/fetch-korean-source.py /tmp/krdict
-      - name: Build and validate official dictionary
-        run: python3 tools/build-multilingual-assets.py ko /tmp/krdict/*.xml
-      - run: cat node_modules/lindera-wasm-web-ko-dic/package.json
+      - run: node tests/multilingual-korean-engine.test.cjs
       - uses: actions/upload-artifact@v4
         with:
-          name: korean-official-verification-assets-not-release
-          path: language-assets/
+          name: korean-engine-verified
+          path: language-assets/ko-engine-6.0.0/
           retention-days: 7
+  real-korean:
+    needs: [korean-source, korean-engine]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: korean-official-dictionary
+          path: language-assets/ko/
+      - uses: actions/download-artifact@v4
+        with:
+          name: korean-engine-verified
+          path: language-assets/ko-engine-6.0.0/
+      - run: npm install --no-save playwright@1.55.0
+      - run: npx playwright install --with-deps chromium webkit
       - run: SOPHIA_LANG=ko node tests/multilingual-browser.test.cjs
       - run: SOPHIA_LANG=ko SOPHIA_BROWSER=webkit node tests/multilingual-browser.test.cjs

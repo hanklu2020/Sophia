@@ -75,13 +75,21 @@ let koreanEngine;
 async function koEngine(){
     if(!koreanEngine)koreanEngine=(async()=>{
         // Only Korean engine assets, never the CJK bundle.
-        const base=new URL("ko-engine-2.1.0/",ROOT);
+        const base=new URL("ko-engine-6.0.0/",ROOT);
         const meta=await (await fetch(new URL("engine.json",base))).json();
         if(!/^[a-zA-Z0-9_-]+\.js$/.test(meta.js)||!/^[a-zA-Z0-9_-]+\.wasm$/.test(meta.wasm))throw Error("韓文引擎清單異常。");
         const mod=await import(new URL(meta.js,base).href);
         const response=await fetch(new URL(meta.wasm,base));if(!response.ok)throw Error("韓文引擎未下載。");
         await mod.default(await response.arrayBuffer());
-        const b=new mod.TokenizerBuilder();b.set_dictionary("embedded://ko-dic");b.set_mode("normal");
+        const expected=["metadata.json","dict.trie","dict.valsidx","dict.vals","dict.wordsidx","dict.words","matrix.mtx","char_def.bin","unk.bin"];
+        if(meta.version!=="6.0.0"||JSON.stringify(meta.files)!==JSON.stringify(expected))throw Error("韓文形態字典版本異常。");
+        const bytes=await Promise.all(expected.map(async name=>{
+            const r=await fetch(new URL(name,base));if(!r.ok)throw Error("韓文形態字典未下載。");
+            return new Uint8Array(await r.arrayBuffer());
+        }));
+        const dict=mod.loadDictionaryFromBytes(...bytes);
+        const b=new mod.TokenizerBuilder();b.setDictionaryInstance(dict);
+        b.setMode(mod.Mode?.normal?mod.Mode.normal():"normal");
         const t=b.build();b.free?.();return t;
     })().catch(e=>{koreanEngine=null;throw e;});
     return koreanEngine;

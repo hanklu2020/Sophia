@@ -18,7 +18,7 @@ self.addEventListener("fetch",event=>{
     const request=event.request;
     if(request.method!=="GET")return;
     const navigation=request.mode==="navigate"&&(request.url===ROOT.href||request.url===new URL("index.html",ROOT).href);
-    if(request.url.startsWith(new URL("japanese-assets/kuromoji-0.1.2/",ROOT).href)||request.url.startsWith(new URL("language-assets/ko-engine-2.1.0/",ROOT).href)){
+    if(request.url.startsWith(new URL("japanese-assets/kuromoji-0.1.2/",ROOT).href)||request.url.startsWith(new URL("language-assets/ko-engine-6.0.0/",ROOT).href)){
         event.respondWith((async()=>{
             const key="engine/"+request.url;
             const value=await sophiaOfflineAssets.get(key).catch(()=>null);

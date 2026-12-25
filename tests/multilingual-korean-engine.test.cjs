@@ -2,7 +2,7 @@
 // Exercise the real browser WASM through the exact production candidate function.
 const {chromium,webkit}=require("playwright"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),http=require("node:http");
-const dir=path.resolve("."),meta=JSON.parse(fs.readFileSync("language-assets/ko-engine-2.1.0/engine.json"));
+const dir=path.resolve("."),meta=JSON.parse(fs.readFileSync("language-assets/ko-engine-6.0.0/engine.json"));
 const source=fs.readFileSync("multilingual-worker.js","utf8");
 const start=source.indexOf("let koreanEngine;"),end=source.indexOf("async function lookup(",start);
 assert.ok(start>=0&&end>start);
