@@ -1,0 +1,20 @@
+"use strict";
+const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/strict");
+const c=vm.createContext({});
+vm.runInContext(fs.readFileSync("multilingual-language.js","utf8"),c);
+const tok=(text,lang)=>JSON.parse(JSON.stringify(c.multilingualTokens(text,lang)));
+assert.deepEqual(tok("Hola, hablábamos.","es").map(x=>x.surface),["Hola","hablábamos"]);
+assert.deepEqual(tok("학교에서 먹었어요.","ko").map(x=>x.surface),["학교에서","먹었어요"]);
+for(const lang of ["en","zh","ja","__proto__"])assert.deepEqual(tok("English 中文",lang),[]);
+assert.equal(tok("a😀 niño","es")[1].start,4);
+const voices=[{lang:"ja-JP",voiceURI:"voice",name:"Japanese",default:true}];
+const audioSession={type:"auto"};let utterance;
+const synth={getVoices:()=>voices,paused:false,speaking:false,pending:false,speak:u=>{utterance=u},cancel(){}};
+const speech=vm.createContext({window:{speechSynthesis:synth,addEventListener(){}},document:{addEventListener(){}},navigator:{audioSession},performance:{now:()=>Date.now()},setTimeout,clearTimeout,SpeechSynthesisUtterance:class{constructor(text){this.text=text}}});
+vm.runInContext(fs.readFileSync("speech.js","utf8")+"\nthis.api=sophiaSpeech",speech);
+(async()=>{
+ const p=speech.api.play({code:"ja-JP",text:"こんにちは",slow:false});
+ assert.equal(audioSession.type,"playback");assert.equal(utterance.volume,1);
+ speech.api.stop();await p;assert.equal(audioSession.type,"auto");
+ console.log("PASS language allowlist, exact UTF-16 offsets, audio session request and cleanup");
+})().catch(e=>{console.error(e);process.exitCode=1});

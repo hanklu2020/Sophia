@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src 'self' file: data: blob:; connect-src 'self' https://www.churchofjesuschrist.org https://media.ldscdn.org https://global-asp.github.io https://raw.githubusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file: 'wasm-unsafe-eval'; img-src 'self' file: data: blob:; connect-src 'self' https://www.churchofjesuschrist.org https://media.ldscdn.org https://global-asp.github.io https://raw.githubusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Sophia</title>
 <meta name="theme-color" content="#f9f8f1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Sophia">
-<meta name="sophia-version" content="0.4.2">
+<meta name="sophia-version" content="0.4.3">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
@@ -32,6 +32,7 @@
 <script defer src="speech.js"></script>
 <script defer src="core-lexicon.js"></script>
 <script defer src="japanese-language.js"></script>
+<script defer src="multilingual-language.js"></script>
 <script defer src="core-lexicon-ui.js"></script>
 <script defer src="app.js"></script>
 </head>
@@ -41,4 +42,5 @@
 <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
+
 

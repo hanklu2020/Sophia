@@ -1,9 +1,9 @@
 "use strict";
 importScripts("offline-assets.js");
-const CACHE="sophia-shell-0.4.2";
+const CACHE="sophia-shell-0.4.3";
 const SHELL=CACHE+"/";
 const ROOT=new URL("./",self.location.href);
-const paths=["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","mark.png","style.css","storage.js","speech.js","pwa.js","data.js","book.js","scenes.js","arrange.js","generate.js","import.js","complete.js","practice.js","scripture-catalog.js","reading-store.js","reading-stories.js","scripture-remote.js","scriptures.js","backup.js","core-lexicon.js","core-lexicon-ui.js","offline-assets.js","japanese-language.js","japanese-worker.js","app.js"];
+const paths=["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","mark.png","style.css","storage.js","speech.js","pwa.js","data.js","book.js","scenes.js","arrange.js","generate.js","import.js","complete.js","practice.js","scripture-catalog.js","reading-store.js","reading-stories.js","scripture-remote.js","scriptures.js","backup.js","core-lexicon.js","core-lexicon-ui.js","offline-assets.js","japanese-language.js","japanese-worker.js","multilingual-language.js","multilingual-worker.js","app.js"];
 const assets=new Set(paths.map(path=>new URL(path,ROOT).href));
 self.addEventListener("install",event=>event.waitUntil((async()=>{
     // Commit complete shell to IndexedDB before activation. CacheStorage is only a compatibility fallback.
@@ -18,7 +18,7 @@ self.addEventListener("fetch",event=>{
     const request=event.request;
     if(request.method!=="GET")return;
     const navigation=request.mode==="navigate"&&(request.url===ROOT.href||request.url===new URL("index.html",ROOT).href);
-    if(request.url.startsWith(new URL("japanese-assets/kuromoji-0.1.2/",ROOT).href)){
+    if(request.url.startsWith(new URL("japanese-assets/kuromoji-0.1.2/",ROOT).href)||request.url.startsWith(new URL("language-assets/ko-engine-2.1.0/",ROOT).href)){
         event.respondWith((async()=>{
             const key="engine/"+request.url;
             const value=await sophiaOfflineAssets.get(key).catch(()=>null);
@@ -42,3 +42,4 @@ self.addEventListener("fetch",event=>{
         return r;
     })());
 });
+

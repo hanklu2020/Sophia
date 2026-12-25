@@ -4,7 +4,22 @@
 const sophiaSpeech = (() => {
     const engine = window.speechSynthesis;
     const quietMs = 350;
-    let active = null, cancelledAt = -Infinity;
+    let active = null, cancelledAt = -Infinity, previousAudioType;
+    // Ask iOS to treat reading as media playback, not ambient/system sound.
+    // The OS still owns output routing; do not override a connected headset.
+    function mediaSession(){
+        try {
+            const session=navigator.audioSession;
+            if(session){
+                if(previousAudioType===undefined)previousAudioType=session.type;
+                session.type="playback";
+            }
+        }catch{}
+    }
+    function releaseSession(){
+        try{if(previousAudioType!==undefined&&navigator.audioSession?.type==="playback")navigator.audioSession.type=previousAudioType;}catch{}
+        previousAudioType=undefined;
+    }
     const now = () => performance.now();
     const normalize = code => String(code || "").replaceAll("_","-").toLowerCase();
     const language = code => {
@@ -60,6 +75,7 @@ const sophiaSpeech = (() => {
             clearTimeout(previous.timer);
             previous.resolve(true);
             if (previous.submitted) cancelEngine();
+            releaseSession();
         }
         return true;
     }
@@ -79,6 +95,7 @@ const sophiaSpeech = (() => {
         if (!engine || typeof SpeechSynthesisUtterance !== "function")
             return Promise.reject(new Error("此瀏覽器不支援系統語音朗讀。"));
         stop();
+        mediaSession(); // synchronous on the play button gesture
         return new Promise((resolve,reject) => {
             const run = {resolve,reject,timer:null,submitted:false,retried:false,utterance:null};
             active = run;
@@ -86,6 +103,7 @@ const sophiaSpeech = (() => {
                 if (active !== run) return;
                 active = null;
                 clearTimeout(run.timer);
+                releaseSession();
                 if (error) reject(error);
                 else {
                     resolve(true);
@@ -114,6 +132,7 @@ const sophiaSpeech = (() => {
                 u.voice = selected;
                 u.lang = selected.lang;
                 u.rate = slow ? 0.50 : 1;
+                u.volume = 1;
                 let started = null;
                 const current = () => active === run && run.utterance === u;
                 function timeout(message) {
@@ -148,7 +167,7 @@ const sophiaSpeech = (() => {
                 u.onerror = event => {
                     if (current()) finish(new Error("無法播放語音（" + (event.error || "未知錯誤") + "）。"));
                 };
-                try { run.submitted = true; engine.speak(u); }
+                try { run.submitted = true; if(engine.paused)engine.resume(); engine.speak(u); }
                 catch(error) { finish(error); }
             }
             // Keep the normal path synchronous with the user's tap.
@@ -160,3 +179,4 @@ const sophiaSpeech = (() => {
 })();
 window.addEventListener("pagehide",()=>sophiaSpeech.stop());
 document.addEventListener("visibilitychange",()=>{if(document.hidden)sophiaSpeech.stop();});
+

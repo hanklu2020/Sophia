@@ -625,6 +625,8 @@ async function settings() {
     body.append(
         node("p","hint","Sophia "+document.querySelector('meta[name="sophia-version"]').content),
         menuItem("日文字典（離線）",japaneseDictionarySettings),
+        menuItem("西班牙語字典（離線）",()=>multilingualSettings("es")),
+        menuItem("韓文字典（離線）",()=>multilingualSettings("ko")),
         menuItem("資料管理",dataManagement),
         menuItem("找缺少語言的句卡",findMissingCards),
         menuItem("編排語言",languageOrder),
@@ -991,4 +993,5 @@ async function initializeGrowth() {
 }
 
 initializeGrowth();
+
 

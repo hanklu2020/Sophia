@@ -219,8 +219,8 @@ function coreRenderSentence(parent,version,showRuby,markCore,analysis=null) {
     const ruby=showRuby&&version.language==="ja"?japaneseRuby(text,source,auto):[];
     parent.classList.toggle("with-ruby",Boolean(ruby.length));
     const intersects=(a,b)=>a.start<b.end&&b.start<a.end;
-    const general=analysis&&markCore?analysis.tokens.filter(t=>japaneseEligible(t)&&
-        !core.some(h=>intersects(h,t))&&!ruby.some(m=>overlap(t,m))):[];
+    const candidates=version.language==="ja"?(analysis?.tokens||[]).filter(japaneseEligible):multilingualTokens(text,version.language);
+    const general=markCore?candidates.filter(t=>!core.some(h=>intersects(h,t))&&!ruby.some(m=>overlap(t,m))):[];
     const hits=[...core.map(h=>({...h,core:true})),...general].sort((a,b)=>a.start-b.start);
     function appendRange(target,start,end){
         let cursor=start;
@@ -245,10 +245,12 @@ function coreRenderSentence(parent,version,showRuby,markCore,analysis=null) {
             event.stopPropagation();
             if(performance.now()<suppressClick)return;
             if(hit.core){if(state?.coreWordMarks!==false)coreOpenOccurrence(version.language,hit,link);}
-            else japaneseOpenWord(hit,link);
+            else if(version.language==="ja")japaneseOpenWord(hit,link);
+            else multilingualOpenWord(version.language,hit,link);
         });
         parent.append(link);cursor=hit.end;
     }
     appendRange(parent,cursor,text.length);
     return parent;
 }
+

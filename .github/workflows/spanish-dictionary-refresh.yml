@@ -1,0 +1,26 @@
+name: Spanish dictionary refresh candidate
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 18 1 * *'
+permissions:
+  contents: read
+concurrency:
+  group: sophia-spanish-dictionary-candidate
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 tests/multilingual-build.test.py
+          python3 tools/fetch-spanish-source.py
+          python3 tools/build-multilingual-assets.py es spanish-source.jsonl*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spanish-dictionary-candidate
+          path: language-assets/es/
+          retention-days: 14
+      # Intentionally no write/deploy job until full data + iPhone acceptance.

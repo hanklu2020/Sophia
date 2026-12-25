@@ -1,0 +1,95 @@
+name: Multilingual engine verification (no deployment)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['verify/multilingual-043']
+  pull_request:
+    paths:
+      - 'multilingual-*.js'
+      - 'speech.js'
+      - 'core-lexicon-ui.js'
+      - 'tools/build-multilingual-assets.py'
+      - 'tools/prepare-korean-engine.mjs'
+      - 'tests/multilingual-*'
+      - '.github/workflows/multilingual-verification.yml'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          for f in multilingual-language.js multilingual-worker.js core-lexicon-ui.js speech.js sw.js app.js; do node --check "$f"; done
+          node tests/multilingual-unit.test.cjs
+          python3 tests/multilingual-build.test.py
+          node tests/multilingual-worker.test.cjs
+          node tests/core-lexicon.test.cjs
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Real baseline upgrade and rollback
+        run: |
+          mkdir -p /tmp/sophia-042
+          git archive d0d059d5db7c7b284969af2eb39c5c1fdad7ef69 | tar -x -C /tmp/sophia-042
+          sed 's/getAttribute("content"),"0.4.2")/getAttribute("content"),process.env.SOPHIA_TARGET_VERSION)/' tests/core-upgrade.test.cjs > tests/multilingual-upgrade-run.cjs
+          SOPHIA_BASELINE=/tmp/sophia-042 SOPHIA_BASELINE_VERSION=0.4.2 SOPHIA_TARGET_VERSION=0.4.3 SOPHIA_ROLLBACK=1 node tests/multilingual-upgrade-run.cjs
+  real-spanish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 tools/fetch-spanish-source.py
+      - run: python3 tools/build-multilingual-assets.py es spanish-source.jsonl*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-spanish-build-candidate
+          path: language-assets/es/
+          retention-days: 7
+      - run: npm install --no-save playwright@1.55.0
+      - run: npx playwright install --with-deps chromium webkit
+      - run: SOPHIA_LANG=es node tests/multilingual-browser.test.cjs
+      - run: SOPHIA_LANG=es SOPHIA_BROWSER=webkit node tests/multilingual-browser.test.cjs
+  real-korean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify official full export entry point
+        run: |
+          mkdir -p /tmp/krdict
+          curl -fsSL --retry 2 --max-time 60 'https://krdict.korean.go.kr/download/downloadPopup' -o /tmp/krdict/download.html || true
+          if [ -s /tmp/krdict/download.html ]; then grep -Ei 'download|xml|form' /tmp/krdict/download.html | head -60 || true; fi
+      - name: Real NIKL archived export for schema/lookup tests only
+        run: |
+          git clone --depth 1 https://github.com/spellcheck-ko/korean-dict-nikl-krdict.git /tmp/krdict/archive
+          git -C /tmp/krdict/archive rev-parse HEAD
+          python3 tools/build-multilingual-assets.py ko /tmp/krdict/archive/*.xml
+      - run: npm install --no-save lindera-wasm-web-ko-dic@2.1.0 playwright@1.55.0
+      - run: node tools/prepare-korean-engine.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: korean-verification-assets-not-release
+          path: language-assets/
+          retention-days: 7
+      - run: npx playwright install --with-deps chromium webkit
+      - run: SOPHIA_LANG=ko node tests/multilingual-browser.test.cjs
+      - run: SOPHIA_LANG=ko SOPHIA_BROWSER=webkit node tests/multilingual-browser.test.cjs
