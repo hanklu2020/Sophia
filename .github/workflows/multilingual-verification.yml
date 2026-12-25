@@ -72,21 +72,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify official full export entry point
-        run: |
-          mkdir -p /tmp/krdict
-          curl -fsSL --retry 2 --max-time 60 'https://krdict.korean.go.kr/download/downloadPopup' -o /tmp/krdict/download.html || true
-          if [ -s /tmp/krdict/download.html ]; then grep -Ei 'download|xml|form' /tmp/krdict/download.html | head -60 || true; fi
-      - name: Real NIKL archived export for schema/lookup tests only
-        run: |
-          git clone --depth 1 https://github.com/spellcheck-ko/korean-dict-nikl-krdict.git /tmp/krdict/archive
-          git -C /tmp/krdict/archive rev-parse HEAD
-          python3 tools/build-multilingual-assets.py ko /tmp/krdict/archive/*.xml
+      - name: Download current official Korean bilingual XML
+        run: python3 tools/fetch-korean-source.py /tmp/krdict
+      - name: Build and validate official dictionary
+        run: python3 tools/build-multilingual-assets.py ko /tmp/krdict/*.xml
       - run: npm install --no-save lindera-wasm-web-ko-dic@2.1.0 playwright@1.55.0
       - run: node tools/prepare-korean-engine.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: korean-verification-assets-not-release
+          name: korean-official-verification-assets-not-release
           path: language-assets/
           retention-days: 7
       - run: npx playwright install --with-deps chromium webkit

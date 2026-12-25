@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as tmp:
         {"lang_code":"en","word":"hello","senses":[{"glosses":["greeting"]}]},
         {"lang_code":"zh","word":"你好","senses":[{"glosses":["hello"]}]}
     ]))
-    ko.write_text('<LexicalResource><Lexicon><LexicalEntry id="1"><feat att="partOfSpeech" val="동사"/><Lemma><feat att="writtenForm" val="먹다"/></Lemma><WordForm><feat att="writtenForm" val="먹어요"/></WordForm><Sense><Equivalent><feat att="language" val="영어"/><feat att="lemma" val="eat"/></Equivalent></Sense></LexicalEntry></Lexicon></LexicalResource>')
+    ko.write_text('<LexicalResource><Lexicon><LexicalEntry att="id" val="1"><feat att="partOfSpeech" val="동사"/><Lemma><feat att="writtenForm" val="먹다"/></Lemma><WordForm><feat att="writtenForm" val="먹어요"/></WordForm><Sense><Equivalent><feat att="language" val="영어"/><feat att="lemma" val="eat"/></Equivalent></Sense></LexicalEntry></Lexicon></LexicalResource>')
     for lang,path in [("es",es),("ko",ko)]:
         b.build(lang,[path],root/lang,minimum=1)
         data={}
@@ -19,5 +19,5 @@ with tempfile.TemporaryDirectory() as tmp:
         if lang=="es":
             assert data["hablábamos"]==[{"lemma":"hablar"}]
             assert {x["lemma"] for x in data["fui"]}=={"ser","ir"}
-        else:assert data["먹어요"]==[{"lemma":"먹다"}] and data["먹다"][0]["gloss"]==["eat"]
+        else:assert data["먹어요"]==[{"lemma":"먹다"}] and data["먹다"][0]["gloss"]==["eat"] and data["먹다"][0]["url"].endswith("ParaWordNo=1")
 print("PASS source filtering, form index, official XML export shape, compressed shards")

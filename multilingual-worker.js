@@ -116,12 +116,17 @@ async function lookup(lang,surface,notify){
     else if(self.navigator?.onLine!==false)install(lang,false).catch(()=>{});
     const word=norm(surface,lang);
     const analyzed=lang==="ko"?await koreanCandidates(word):{keys:[word],warning:""};
+    async function lemmaEntries(snapshot,key){
+        const bucket=await shard(lang,snapshot,key);
+        return (Object.hasOwn(bucket,key)?bucket[key]:[]).filter(x=>x.gloss);
+    }
     async function collect(snapshot){
     const results=new Map();
     for(const key of analyzed.keys){
-        const records=(await shard(lang,snapshot,key))[key]||[];
+        const bucket=await shard(lang,snapshot,key);
+        const records=Object.hasOwn(bucket,key)?bucket[key]:[];
         for(const e of records){
-            const direct=e.gloss? [e] : ((await shard(lang,snapshot,e.lemma))[e.lemma]||[]).filter(x=>x.gloss);
+            const direct=e.gloss? [e] : (await lemmaEntries(snapshot,e.lemma));
             for(const d of direct)results.set(JSON.stringify(d),d);
         }
     }

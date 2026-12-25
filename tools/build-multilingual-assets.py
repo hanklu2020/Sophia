@@ -60,7 +60,7 @@ def korean(db, paths):
             if lemma_el is None:
                 e.clear();continue
             lemma=norm(feats(lemma_el).get("writtenForm",""))
-            ident=e.get("id","")
+            ident=e.get("id") or (e.get("val","") if e.get("att")=="id" else "")
             gloss=[]
             for sense in e.findall("Sense"):
                 for eq in sense.findall("Equivalent"):
