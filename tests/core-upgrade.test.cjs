@@ -38,7 +38,7 @@ const server=http.createServer((req,res)=>{
     page=await ctx.newPage();
     await page.goto(url);
     await page.waitForFunction(()=>typeof core100!=="undefined"&&typeof state!=="undefined"&&state!=null);
-    assert.equal(await page.locator("meta[name=sophia-version]").getAttribute("content"),"0.4.1");
+    assert.equal(await page.locator("meta[name=sophia-version]").getAttribute("content"),process.env.SOPHIA_TARGET_VERSION||"0.4.2-preview");
     assert.equal(await page.evaluate(()=>JSON.stringify(makeFullBackup(state))),before);
     assert.equal(await page.evaluate(()=>state.cards.find(c=>c.id==="upgrade-fixture").favorite),true);
     await page.getByRole("button",{name:"核心詞彙 100",exact:true}).click();
@@ -47,6 +47,6 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>saveQueue);
     const after=await page.evaluate(()=>{let b=makeFullBackup(state);delete b.book.coreWordMarks;return JSON.stringify(b);});
     assert.equal(after,before);
-    console.log("PASS actual previous-release -> 0.4.1 upgrade on same origin; full backup, favorite, Japanese ruby, scripture and preferences preserved");
+    console.log("PASS actual previous-release -> current upgrade on same origin; full backup, favorite, Japanese ruby, scripture and preferences preserved");
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);server.close();process.exit(1)});
