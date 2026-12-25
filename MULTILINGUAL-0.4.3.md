@@ -38,3 +38,8 @@ This patch is a source-only candidate, not a released or populated dictionary bu
 - Official public KRDict XML: GitHub Actions 51774291143 / job 160058805608 downloaded 11 source XMLs, 386,820,355 uncompressed bytes, archive SHA256 408fe93e8ca2ebb064f665babf38744e10c9ff347843556694e928088f249a2a. 50,364 headwords, 87,518 lookup keys, 6,748,398 compressed bytes.
 - Same run confirmed Lindera WASM 6.0.0 (MIT) and corresponding release dictionary exist and load in Chromium. Three morphology cases passed; 좋아합니다 initially missed the registered compound 좋아하다. Fix now composes candidates across tokenizer boundaries and still looks up real dictionary entries only. Browser and offline re-test required.
 - Baseline upgrade/rollback passed (job 160058805423); formal release remains blocked by full Korean end-to-end tests and audible physical iPhone test. No production writes.
+
+## Release acceptance (2026-12-25)
+- GitHub Actions run 51774564085: all six jobs successful; Spanish and Korean real dictionaries, both browser engines, offline cold restart, exact backup equality, core 100, baseline upgrade/rollback.
+- User iPhone test of identical speech module on isolated test page: speaker normal and slow playback audible, headset reconnect audible; speaker in silent mode not audible. Silent mode remains an explicit known limitation, not a passed test. User requested continuation and release based on that result. No personal data was accessed.
+- Release packages are the exact validated artifacts with SHA-256 digests verified before staging.
