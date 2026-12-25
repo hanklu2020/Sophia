@@ -52,6 +52,7 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),os=require("nod
   await page.getByRole("button",{name:"振假名",exact:true}).click();
   await page.waitForFunction(()=>[...document.querySelectorAll(".scripture-excerpt rt")].some(rt=>rt.textContent==="とくべつ"));
   await page.getByRole("button",{name:"振假名",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.scripture-language-bar button[aria-pressed="false"]')&&document.querySelectorAll(".scripture-excerpt rt").length===0);
   assert.equal(await page.locator(".scripture-excerpt rt").count(),0);
   console.log("PASS real reader toolbar toggles generated ruby in both directions");
   const finalBackup=await page.evaluate(()=>JSON.stringify(makeFullBackup(state)));
