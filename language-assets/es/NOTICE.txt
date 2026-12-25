@@ -1,0 +1,4 @@
+Wiktionary contributors, extracted by Wiktextract/Kaikki. https://en.wiktionary.org/wiki/Wiktionary:Copyrights
+https://kaikki.org/dictionary/Spanish/
+CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+Modified: extracted headwords, meanings, forms and source links; indexed and compressed. Original sources are linked per entry. No multimedia.
