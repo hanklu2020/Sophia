@@ -50,7 +50,7 @@ function preview(action,payload) {
         return sophiaStorage.read().then(book => ({book, voices:sophiaSpeech.voices(), hasKey:false}));
     }
     if (action === "save") return sophiaStorage.write(payload);
-    if (action === "ruby") return Promise.resolve([]);
+    if (action === "ruby") return japaneseAnalyze(payload.text).then(data=>data.ruby);
     if (action === "play") return sophiaSpeech.play(payload);
     if (action === "stop") return Promise.resolve(sophiaSpeech.stop());
     if (action === "key" || action === "generate") return Promise.reject(new Error("請使用 iPhone App。"));
@@ -156,7 +156,9 @@ function currentCard() { return state.cards.find(card => card.id === cardID); }
 
 function sentence(parent,version,showRuby,markCore=false) {
     parent.lang = version.locale || accent(version.language);
-    return coreRenderSentence(parent,version,showRuby,markCore);
+    coreRenderSentence(parent,version,showRuby,markCore);
+    japaneseEnhance(parent,version,showRuby,markCore);
+    return parent;
 }
 
 function settlePlayback(token, finished) {
@@ -621,6 +623,8 @@ async function settings() {
     await checkKey();
     const body = sheet("設定");
     body.append(
+        node("p","hint","Sophia "+document.querySelector('meta[name="sophia-version"]').content),
+        menuItem("日文字典（離線）",japaneseDictionarySettings),
         menuItem("資料管理",dataManagement),
         menuItem("找缺少語言的句卡",findMissingCards),
         menuItem("編排語言",languageOrder),
@@ -987,3 +991,4 @@ async function initializeGrowth() {
 }
 
 initializeGrowth();
+

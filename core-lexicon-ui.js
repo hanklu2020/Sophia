@@ -19,10 +19,10 @@ function coreRestoreFocus() {
     coreReturnFocus=null;
     if(target?.isConnected) target.focus({preventScroll:true});
 }
-function coreApplyMarkPreference() {
+function coreApplyMarkPreference(scope=app) {
     const on=state?.coreWordMarks!==false;
     app.classList.toggle("core-marks-off",!on);
-    for(const link of app.querySelectorAll(".core-word-link")) {
+    for(const link of scope.querySelectorAll(".core-word-link")) {
         link.tabIndex=on?0:-1;
         if(on) {
             link.removeAttribute("aria-disabled");
@@ -209,12 +209,19 @@ function coreOpenOccurrence(lang,hit,source) {
     choose();
 }
 // Compose spans against the original string, never rewriting a sentence, verse, or ruby annotation.
-function coreRenderSentence(parent,version,showRuby,markCore) {
+function coreRenderSentence(parent,version,showRuby,markCore,analysis=null) {
     const text=version.text;
-    const ruby=showRuby&&version.language==="ja"?fixedJapaneseReadings(text,version.ruby):[];
-    if(ruby.length)parent.classList.add("with-ruby");
+    const source=version.language==="ja"?fixedJapaneseReadings(text,version.ruby):[];
+    // Preserve source and manual readings, and never split original ruby across controls.
     const overlap=(hit,mark)=>(hit.start>mark.start&&hit.start<mark.end)||(hit.end>mark.start&&hit.end<mark.end);
-    const hits=markCore?coreFind(text,version.language).filter(hit=>!ruby.some(mark=>overlap(hit,mark))):[];
+    const core=markCore?coreFind(text,version.language).filter(hit=>!showRuby||!source.some(mark=>overlap(hit,mark))):[];
+    const auto=analysis?analysis.ruby.filter(mark=>!core.some(hit=>overlap(hit,mark))):[];
+    const ruby=showRuby&&version.language==="ja"?japaneseRuby(text,source,auto):[];
+    parent.classList.toggle("with-ruby",Boolean(ruby.length));
+    const intersects=(a,b)=>a.start<b.end&&b.start<a.end;
+    const general=analysis&&markCore?analysis.tokens.filter(t=>japaneseEligible(t)&&
+        !core.some(h=>intersects(h,t))&&!ruby.some(m=>overlap(t,m))):[];
+    const hits=[...core.map(h=>({...h,core:true})),...general].sort((a,b)=>a.start-b.start);
     function appendRange(target,start,end){
         let cursor=start;
         for(const mark of ruby){
@@ -228,14 +235,17 @@ function coreRenderSentence(parent,version,showRuby,markCore) {
     let cursor=0;
     for(const hit of hits){
         appendRange(parent,cursor,hit.start);
-        const link=node("button","core-word-link");link.type="button";
-        link.dataset.coreForm=hit.form;
-        link.setAttribute("aria-label","核心詞彙："+hit.form);
+        const link=node("button",hit.core?"core-word-link":"japanese-word-link");link.type="button";
+        if(hit.core){
+            link.dataset.coreForm=hit.form;
+            link.setAttribute("aria-label","核心詞彙："+hit.form);
+        }else link.setAttribute("aria-label","查詢詞彙："+hit.surface);
         appendRange(link,hit.start,hit.end);
         link.addEventListener("click",event=>{
             event.stopPropagation();
-            if(performance.now()<suppressClick||state?.coreWordMarks===false)return;
-            coreOpenOccurrence(version.language,hit,link);
+            if(performance.now()<suppressClick)return;
+            if(hit.core){if(state?.coreWordMarks!==false)coreOpenOccurrence(version.language,hit,link);}
+            else japaneseOpenWord(hit,link);
         });
         parent.append(link);cursor=hit.end;
     }

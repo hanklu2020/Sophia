@@ -1,0 +1,61 @@
+name: Monthly Japanese dictionary refresh
+on:
+  schedule:
+    - cron: '23 18 1 * *' # 02:23 Singapore time on the second of each month
+  workflow_dispatch:
+  push:
+    branches: ['verify/japanese-engine-042']
+    paths:
+      - '.github/workflows/japanese-dictionary-refresh.yml'
+      - 'japanese-worker.js'
+      - 'offline-assets.js'
+      - 'tests/japanese-update.test.cjs'
+permissions:
+  contents: read
+concurrency:
+  group: sophia-dictionary-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save kuromoji@0.1.2 playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: python3 tools/build-japanese-assets.py
+      - name: Validate freshly built official data
+        run: |
+          mkdir -p /tmp/sophia-www
+          ln -s "$PWD" /tmp/sophia-www/Sophia
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/sophia-www >/tmp/sophia-ja-http.log 2>&1 &
+          node tests/japanese-update.test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-jmdict
+          path: japanese-assets/jmdict/
+          retention-days: 7
+  publish:
+    needs: refresh
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dictionary-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-jmdict
+          path: japanese-assets/jmdict/
+      - name: Publish only the validated public dictionary snapshot
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add japanese-assets/jmdict/
+          if git diff --cached --quiet; then echo "No dictionary changes"; exit 0; fi
+          git commit -m 'Refresh official JMdict snapshot'
+          git push origin HEAD:refs/heads/dictionary-data

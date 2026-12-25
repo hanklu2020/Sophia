@@ -826,7 +826,7 @@ function scriptureTextBlock([,name,locale,language], location, version, prefs, a
     block.append(put(node("header","scripture-card-heading"),node("h2","",name),
         status && node("span","scripture-status",status),put(node("div","cluster scripture-card-controls"),audio,action)));
     const body = node("p","scripture-excerpt");
-    sentence(body,{...version,locale,language},prefs.rubies !== false && Boolean(version.ruby),true);
+    sentence(body,{...version,locale,language},prefs.rubies !== false,true);
     block.append(body);
     return block;
 }
@@ -898,7 +898,7 @@ function renderScriptureCard(frame, panel, item, shelf) {
         button("‹ 收藏","text-button",() => {clearScriptureLoad(); scriptureOpenId = null; scriptureLanguagesOpen = false; render();},"返回讀物收藏"),
         node("h1","",title),
         button("★","icon scripture-bookmark scripture-remove",() => removeScriptureBookmark(item.id),"移除收藏")),
-        scriptureDisplayMenu(shelf,Boolean(item.variants.jpn?.snapshot?.ruby?.length),null,hasText),panel);
+        scriptureDisplayMenu(shelf,true,null,hasText),panel);
     if (context) panel.append(node("p","scripture-citation",context));
     if (!selected.length) panel.append(node("p","hint","從上方「語言」選擇要閱讀的版本。"));
     const missing = [];
@@ -987,3 +987,4 @@ document.addEventListener("keydown",event => {
         app.querySelector(".scripture-language-toggle")?.focus();
     }
 });
+

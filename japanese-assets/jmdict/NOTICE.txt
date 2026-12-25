@@ -1,0 +1,5 @@
+JMdict Japanese/English dictionary, EDRDG and Jim Breen, CC BY-SA 4.0. Modified: indexed by written form and reading, restricted senses retained.
+https://www.edrdg.org/pub/Nihongo/JMdict_e.gz
+https://www.edrdg.org/edrdg/licence.html
+https://creativecommons.org/licenses/by-sa/4.0/
+Source SHA256: 65f686bf82c1345c2f39a13100a861e44f4a843648437e6035bc2b6b73134ce4
