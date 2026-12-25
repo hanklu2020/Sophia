@@ -657,3 +657,15 @@ body { height: var(--sophia-height, 100dvh); }
 .core-overview-group .core-term, .core-compare-word .core-term { max-width: none; white-space: nowrap; }
 .core-overview-group .core-term-long, .core-compare-word .core-term-long { font-size: .78em; }
 .core-overview-group .core-kana, .core-compare-word .core-kana { white-space: nowrap; font-size: .56em; }
+
+/* Compact, expandable reading shelf */
+.reading-shelf {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 12px;padding:12px 0 24px;}
+.reading-tile {display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;border:0;background:none;color:inherit;text-align:center;padding:0;font:inherit;cursor:pointer;}
+.reading-tile strong {font-size:.95rem;line-height:1.3;overflow-wrap:anywhere;}
+.reading-cover {width:min(100%,104px);aspect-ratio:3/4;border-radius:4px 7px 7px 4px;overflow:hidden;display:grid;place-items:center;background:#e3e9df;box-shadow:1px 2px 3px #0002;}
+.reading-cover-art {display:block;width:100%;height:100%;object-fit:cover;min-height:0;}
+.reading-mormon {background:#173d32;color:#efd59a;padding:8px;text-align:center;font-family:serif;font-weight:600;border-left:5px solid #0d3027;}
+.reading-meta {font-size:.72rem;color:inherit;opacity:.7;}
+.reading-picture {display:block;width:100%;max-width:480px;aspect-ratio:auto;max-height:280px;object-fit:contain;margin:8px auto 14px;border-radius:5px;}
+.reading-download {display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 0 14px;}
+.reading-download p {margin:0;overflow-wrap:anywhere;}

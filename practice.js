@@ -26,7 +26,7 @@ function showLibrary() {
 function homeTabs() {
     const tabs = node("nav", "home-tabs gutter");
     tabs.setAttribute("aria-label", "Growth 首頁");
-    for (const [view, title] of [["scenes", "情境"], ["library", "句庫"], ["scriptures", "經文"]]) {
+    for (const [view, title] of [["scenes", "情境"], ["library", "句庫"], ["scriptures", "讀物"]]) {
         const tab = button(title, "home-tab", () => {
             if ((state.homeView ?? "scenes") === view) return;
             if (showLibrary()) remember();
