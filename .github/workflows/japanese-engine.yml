@@ -56,4 +56,4 @@ jobs:
           mkdir -p /tmp/sophia-www
           ln -s "$PWD" /tmp/sophia-www/Sophia
           python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/sophia-www >/tmp/sophia-ja-http.log 2>&1 &
-          SOPHIA_BROWSER=webkit node tests/japanese-engine.test.cjs
+          SOPHIA_TEST_HTTP_PID=$! SOPHIA_BROWSER=webkit node tests/japanese-engine.test.cjs

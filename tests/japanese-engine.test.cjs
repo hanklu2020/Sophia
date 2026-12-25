@@ -58,8 +58,22 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),os=require("nod
   console.log("PASS real reader toolbar toggles generated ruby in both directions");
   const finalBackup=await page.evaluate(()=>JSON.stringify(makeFullBackup(state)));
   await context.close();context=undefined;
+  if(webkitRun){
+    // WebKit's automation offline flag can reject navigation before service worker interception.
+    // Shut down the dedicated test origin instead: the HTTP transport must really be unreachable.
+    const pid=Number(process.env.SOPHIA_TEST_HTTP_PID);
+    assert.ok(Number.isSafeInteger(pid)&&pid>1,"WebKit test requires its dedicated HTTP process PID");
+    process.kill(pid,"SIGTERM");
+    for(let i=0;i<30;i++){
+        try{await fetch(url,{signal:AbortSignal.timeout(250)});}
+        catch{break;}
+        await new Promise(r=>setTimeout(r,100));
+        if(i===29)throw Error("Test HTTP origin did not shut down");
+    }
+    console.log("PASS WebKit cold restart with actual origin unavailable");
+  }
   context=await browserType.launchPersistentContext(profile,options);
-  await context.setOffline(true);page=context.pages()[0];page.on("pageerror",e=>errors.push(e.message));
+  if(!webkitRun)await context.setOffline(true);page=context.pages()[0];page.on("pageerror",e=>errors.push(e.message));
   await page.goto(url);await page.waitForFunction(()=>typeof state!=="undefined"&&state);
   assert.equal(await page.evaluate(()=>JSON.stringify(makeFullBackup(state))),finalBackup);
   const again=await page.evaluate(async text=>{
