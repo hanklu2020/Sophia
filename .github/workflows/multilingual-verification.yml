@@ -44,8 +44,7 @@ jobs:
         run: |
           mkdir -p /tmp/sophia-042
           git archive d0d059d5db7c7b284969af2eb39c5c1fdad7ef69 | tar -x -C /tmp/sophia-042
-          sed 's/getAttribute("content"),"0.4.2")/getAttribute("content"),process.env.SOPHIA_TARGET_VERSION)/' tests/core-upgrade.test.cjs > tests/multilingual-upgrade-run.cjs
-          SOPHIA_BASELINE=/tmp/sophia-042 SOPHIA_BASELINE_VERSION=0.4.2 SOPHIA_TARGET_VERSION=0.4.3 SOPHIA_ROLLBACK=1 node tests/multilingual-upgrade-run.cjs
+          SOPHIA_BASELINE=/tmp/sophia-042 node tests/multilingual-upgrade.test.cjs
   real-spanish:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
