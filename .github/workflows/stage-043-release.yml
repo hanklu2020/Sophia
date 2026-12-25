@@ -1,0 +1,118 @@
+name: Stage verified Sophia 0.4.3 release (no production deployment)
+on:
+  push:
+    branches: ['verify/stage-043-release']
+permissions:
+  actions: read
+  contents: write
+  pages: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE: 25e5464b99d8bbe4952f502290e36b09d9163093
+      PREVIOUS: d0d059d5db7c7b284969af2eb39c5c1fdad7ef69
+      DICTIONARY_PREVIOUS: ef67e0ec39d52ea9a3187d986855ad6cd0a6dbf2
+      TEST_RUN: '51774564085'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm exact successful verification and production bases
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$PREVIOUS"
+          test "$(git ls-remote origin refs/heads/dictionary-data | cut -f1)" = "$DICTIONARY_PREVIOUS"
+          test "$(git ls-remote origin refs/heads/verify/multilingual-043 | cut -f1)" = "$CANDIDATE"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN" > /tmp/test-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN/jobs" > /tmp/test-jobs.json
+          python3 - <<'PY'
+          import json,os
+          r=json.load(open('/tmp/test-run.json'));j=json.load(open('/tmp/test-jobs.json'))['jobs']
+          assert r['head_sha']==os.environ['CANDIDATE'] and r['conclusion']=='success'
+          expected={'unit','real-spanish','korean-source','compatibility','korean-engine','real-korean'}
+          assert {x['name'] for x in j}==expected and all(x['conclusion']=='success' for x in j)
+          print('PASS: all six jobs on exact candidate',r['head_sha'])
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/pages" --jq '{html_url,build_type,source}' || true
+      - name: Download exact tested artifact bytes and verify digests
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/assets
+          fetch_zip() {
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" > "/tmp/$2.zip"
+              echo "$3  /tmp/$2.zip" | sha256sum -c -
+              mkdir -p "/tmp/assets/$2"
+              unzip -q "/tmp/$2.zip" -d "/tmp/assets/$2"
+          }
+          fetch_zip 17844755415 es fc58b2a33162f6785df695124723b948c76a8afa196f101c8cf9386fd68b5836
+          fetch_zip 17844014065 ko 249d5a6f348f0aab00428ed445a6c2157c1da5df2f89012dc4b634d8f64b4c21
+          fetch_zip 17844740229 ko-engine-6.0.0 0849691474d6f3cd545ebfd9b79e6c32381eeed465c9ed05a21487891b03207c
+          python3 - <<'PY'
+          import hashlib,json,pathlib,gzip
+          root=pathlib.Path('/tmp/assets')
+          for lang,keys,headwords in [('es',1275000,112111),('ko',87518,50364)]:
+              d=root/lang;m=json.loads((d/'manifest.json').read_text())
+              assert m['lang']==lang and m['keys']==keys and m['headwords']==headwords and len(m['files'])==64
+              assert (d/'NOTICE.txt').is_file() or any('license' in p.name.lower() or 'notice' in p.name.lower() for p in d.iterdir())
+              assert {f['name'] for f in m['files']}=={f'{i:02}.json.gz' for i in range(64)}
+              for f in m['files']:
+                  b=(d/f['name']).read_bytes()
+                  assert len(b)==f['bytes'] and hashlib.sha256(b).hexdigest()==f['sha256']
+                  assert isinstance(json.loads(gzip.decompress(b)),dict)
+              print('PASS',lang,keys,headwords)
+          d=root/'ko-engine-6.0.0';m=json.loads((d/'engine.json').read_text())
+          assert m['version']=='6.0.0'
+          for f in [m['js'],m['wasm'],*m['files']]: assert (d/f).stat().st_size>0
+          assert (d/'LICENSE').is_file() and (d/'ko-dic-NOTICE.txt').is_file()
+          assert all(p.stat().st_size<100_000_000 for p in root.rglob('*') if p.is_file())
+          print('PASS engine binaries, license and dictionary notice')
+          PY
+      - name: Stage release and dictionary commits without writing production
+        run: |
+          set -euo pipefail
+          git config user.name 'Sophia release validation'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git worktree add --detach /tmp/sophia-043 "$CANDIDATE"
+          mkdir -p /tmp/sophia-043/language-assets
+          cp -a /tmp/assets/. /tmp/sophia-043/language-assets/
+          cd /tmp/sophia-043
+          cat >> MULTILINGUAL-0.4.3.md <<'MD'
+
+          ## Release acceptance (2026-12-25)
+          - GitHub Actions run 51774564085: all six jobs successful; Spanish and Korean real dictionaries, both browser engines, offline cold restart, exact backup equality, core 100, baseline upgrade/rollback.
+          - User iPhone test of identical speech module on isolated test page: speaker normal and slow playback audible, headset reconnect audible; speaker in silent mode not audible. Silent mode remains an explicit known limitation, not a passed test. User requested continuation and release based on that result. No personal data was accessed.
+          - Release packages are the exact validated artifacts with SHA-256 digests verified before staging.
+          MD
+          git add -- MULTILINGUAL-0.4.3.md language-assets
+          git commit -m 'Release Sophia 0.4.3 with verified bilingual dictionaries and Korean morphology engine'
+          git diff --name-only "$CANDIDATE" HEAD | tee /tmp/release-paths
+          python3 - <<'PY'
+          from pathlib import Path
+          paths=Path('/tmp/release-paths').read_text().splitlines()
+          assert all(p=='MULTILINGUAL-0.4.3.md' or p.startswith('language-assets/') for p in paths),paths
+          PY
+          RELEASE="$(git rev-parse HEAD)"
+          git push origin HEAD:refs/heads/verify/sophia-043-packaged
+          git worktree add --detach /tmp/sophia-dicts "$DICTIONARY_PREVIOUS"
+          cd /tmp/sophia-dicts
+          mkdir -p language-assets
+          cp -a /tmp/assets/es /tmp/assets/ko language-assets/
+          git add -- language-assets/es language-assets/ko
+          git commit -m 'Publish verified initial Spanish and Korean dictionary snapshots'
+          git diff --name-only "$DICTIONARY_PREVIOUS" HEAD | tee /tmp/dictionary-paths
+          python3 - <<'PY'
+          from pathlib import Path
+          assert all(p.startswith(('language-assets/es/','language-assets/ko/')) for p in Path('/tmp/dictionary-paths').read_text().splitlines())
+          PY
+          DICT="$(git rev-parse HEAD)"
+          git push origin HEAD:refs/heads/verify/sophia-043-dictionary-packaged
+          git push origin "$PREVIOUS":refs/heads/rollback/sophia-0.4.2
+          git push origin "$DICTIONARY_PREVIOUS":refs/heads/rollback/sophia-dictionaries-before-0.4.3
+          echo "RELEASE_SHA=$RELEASE"
+          echo "DICTIONARY_SHA=$DICT"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$PREVIOUS"
+          test "$(git ls-remote origin refs/heads/dictionary-data | cut -f1)" = "$DICTIONARY_PREVIOUS"
+          echo 'PASS production untouched and rollback refs available'
