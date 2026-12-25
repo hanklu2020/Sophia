@@ -1,0 +1,69 @@
+name: Verify production Sophia 0.4.3 and request Pages build if needed
+on:
+  push:
+    branches: ['verify/production-043-check']
+permissions:
+  contents: read
+  pages: write
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: 45928f92f78a8777e37a9c01b51ee2012bae1995
+      DICT: eb25d64867a704952e9a3a932d07e8721fb596f7
+      SITE: https://hanklu2020.github.io/Sophia/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Use exact release tree for hash checks
+        run: |
+          cp tests/production-043-smoke.cjs /tmp/production-043-smoke.cjs
+          git checkout --detach "$RELEASE"
+          cp /tmp/production-043-smoke.cjs tests/production-043-smoke.cjs
+      - name: Check live Pages source and trigger build only if required
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE"
+          test "$(git ls-remote origin refs/heads/dictionary-data | cut -f1)" = "$DICT"
+          gh api "repos/$GITHUB_REPOSITORY/pages" --jq '{html_url,build_type,source}'
+          build="$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '.commit' || true)"
+          if [ "$build" != "$RELEASE" ]; then
+              echo 'Latest Pages build is not the release yet; requesting build from main.'
+              gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq '{status,url}' || true
+          fi
+      - name: Check actual published shell and exact data hashes
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 36); do
+             if curl --silent --show-error --fail --max-time 20 --header 'Cache-Control: no-cache' "${SITE}sw.js?verify=$RELEASE-$i" -o /tmp/live-sw.js && cmp -s sw.js /tmp/live-sw.js; then break; fi
+             echo "Waiting for Pages release, attempt $i"
+             sleep 10
+          done
+          cmp sw.js /tmp/live-sw.js
+          echo 'PASS live service worker matches 0.4.3'
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,urllib.request,concurrent.futures
+          site=os.environ['SITE'];release=os.environ['RELEASE'];dictsha=os.environ['DICT']
+          root=pathlib.Path('.')
+          def check(item):
+              path,url=item
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Sophia Release QA'}),timeout=30) as r:
+                  b=r.read()
+              assert hashlib.sha256(b).digest()==hashlib.sha256(path.read_bytes()).digest(),(str(path),url)
+          tasks=[(root/a,site+a+'?release='+release) for a in ['index.html','app.js','speech.js','core-lexicon-ui.js','multilingual-language.js','multilingual-worker.js','offline-assets.js']]
+          for folder in ['es','ko','ko-engine-6.0.0']:
+              for p in sorted((root/'language-assets'/folder).iterdir()):
+                  if p.is_file(): tasks.append((p,site+p.as_posix()+'?release='+release))
+                  if folder in ['es','ko'] and p.is_file():tasks.append((p,'https://raw.githubusercontent.com/hanklu2020/Sophia/dictionary-data/'+p.as_posix()+'?release='+dictsha))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+              list(ex.map(check,tasks))
+          print('PASS',len(tasks),'exact published shell/dictionary/engine files, including update branch')
+          PY
+      - name: Browser production smoke and isolated offline restart
+        run: |
+          npm install --no-save playwright@1.55.0
+          npx playwright install --with-deps chromium webkit
+          node tests/production-043-smoke.cjs
